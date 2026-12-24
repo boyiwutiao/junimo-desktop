@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>祝尼魔 · 互动演示</title>
+  <link rel="stylesheet" href="panel.css">
+  <script defer src="panel.js"></script>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>互动演示</h1>
+      <p id="status" role="status">试着打几个字，看看桌宠的气泡。</p>
+    </div>
+    <div class="portrait" aria-hidden="true">
+      <img id="preview" src="../assets/junimo/09_sleep.png" alt="">
+      <img id="body-color" src="../assets/colors/blue.png" alt="">
+    </div>
+  </header>
+  <form autocomplete="off">
+    <div>
+      <label for="message">输入文字</label>
+      <small>仅本地演示，内容不会发送</small>
+      <input id="message" type="text" maxlength="100" placeholder="和祝尼魔打个招呼…" spellcheck="false">
+    </div>
+    <fieldset>
+      <legend>模拟结果</legend>
+      <div class="choices">
+        <label><input type="radio" name="result" value="heart" checked><span>成功 · 爱心</span></label>
+        <label><input type="radio" name="result" value="smile"><span>成功 · 微笑</span></label>
+        <label><input type="radio" name="result" value="error"><span>请求失败</span></label>
+      </div>
+    </fieldset>
+    <div class="actions">
+      <button type="submit">开始演示</button>
+      <button type="button" id="reset">恢复休眠</button>
+    </div>
+  </form>
+</body>
+</html>

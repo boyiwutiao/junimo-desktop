@@ -1,0 +1,16 @@
+/node_modules/
+/dist/
+/electron-v*-win32-x64.zip
+/preview/electron-*.png
+/preview/before-after.png
+/preview/01_heart.png
+/src/native/*.exe
+/src/native/*.pdb
+*.lnk
+*.zip
+*.sqlite*
+.env
+.env.*
+Thumbs.db
+Desktop.ini
+*.log

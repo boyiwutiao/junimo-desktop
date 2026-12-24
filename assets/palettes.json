@@ -1,0 +1,74 @@
+{
+  "blue": {
+    "label": "原图蓝",
+    "body": "#4591c5",
+    "shadow": "#325e85",
+    "light": "#6edde9"
+  },
+  "green": {
+    "label": "苹果绿",
+    "body": "#71bf42",
+    "shadow": "#3e853e",
+    "light": "#b5ed68"
+  },
+  "lime": {
+    "label": "嫩芽绿",
+    "body": "#b0d94e",
+    "shadow": "#719537",
+    "light": "#e0f77b"
+  },
+  "mint": {
+    "label": "薄荷青",
+    "body": "#43c9a9",
+    "shadow": "#298578",
+    "light": "#8cf1d4"
+  },
+  "yellow": {
+    "label": "星星黄",
+    "body": "#f6d54f",
+    "shadow": "#c88a30",
+    "light": "#fff798"
+  },
+  "orange": {
+    "label": "南瓜橙",
+    "body": "#ef9640",
+    "shadow": "#b65b32",
+    "light": "#ffd277"
+  },
+  "red": {
+    "label": "红宝石",
+    "body": "#e15753",
+    "shadow": "#a43b4c",
+    "light": "#ff9980"
+  },
+  "pink": {
+    "label": "桃花粉",
+    "body": "#f18da1",
+    "shadow": "#bb5873",
+    "light": "#ffcec0"
+  },
+  "purple": {
+    "label": "紫水晶",
+    "body": "#9668cf",
+    "shadow": "#604992",
+    "light": "#d9a6ff"
+  },
+  "tan": {
+    "label": "榛果棕",
+    "body": "#c59c72",
+    "shadow": "#886345",
+    "light": "#f1ce92"
+  },
+  "white": {
+    "label": "珍珠白",
+    "body": "#e6e1d7",
+    "shadow": "#aaa6ac",
+    "light": "#fffdf4"
+  },
+  "gray": {
+    "label": "月光灰",
+    "body": "#919aaa",
+    "shadow": "#59637c",
+    "light": "#ced5e0"
+  }
+}

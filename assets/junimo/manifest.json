@@ -1,0 +1,184 @@
+{
+  "version": 1,
+  "canvas": {
+    "width": 512,
+    "height": 512
+  },
+  "grid": {
+    "x": 144,
+    "y": 24,
+    "cell": 14,
+    "columns": 16,
+    "rows": 33
+  },
+  "body": {
+    "x": 158,
+    "y": 276,
+    "width": 196,
+    "height": 210,
+    "centerX": 256,
+    "baseline": 486
+  },
+  "bubble": {
+    "x": 144,
+    "y": 24,
+    "width": 224,
+    "height": 224
+  },
+  "idleMs": 22000,
+  "images": [
+    {
+      "file": "01_heart.png",
+      "source": "8.png",
+      "label": "爱心",
+      "states": [
+        "SUCCESS_HEART"
+      ]
+    },
+    {
+      "file": "02_drop.png",
+      "source": "6.png",
+      "label": "水滴",
+      "states": [
+        "THINKING",
+        "LOADING"
+      ]
+    },
+    {
+      "file": "03_question.png",
+      "source": "1.png",
+      "label": "问号",
+      "states": [
+        "QUESTION"
+      ]
+    },
+    {
+      "file": "04_smile.png",
+      "source": "2.png",
+      "label": "笑脸",
+      "states": [
+        "HOVER",
+        "SUCCESS_SMILE"
+      ]
+    },
+    {
+      "file": "05_dots.png",
+      "source": "4.png",
+      "label": "省略号",
+      "states": [
+        "INPUT"
+      ]
+    },
+    {
+      "file": "06_music.png",
+      "source": "5.png",
+      "label": "音符",
+      "states": [
+        "NOTIFICATION"
+      ]
+    },
+    {
+      "file": "07_confused.png",
+      "source": "7.png",
+      "label": "困惑",
+      "states": [
+        "SPECIAL"
+      ]
+    },
+    {
+      "file": "08_exclaim.png",
+      "source": "3.png",
+      "label": "感叹号",
+      "states": [
+        "ERROR"
+      ]
+    },
+    {
+      "file": "09_sleep.png",
+      "source": "9.png",
+      "label": "睡眠",
+      "states": [
+        "SLEEP"
+      ]
+    }
+  ],
+  "states": {
+    "SLEEP": {
+      "label": "休眠",
+      "file": "09_sleep.png",
+      "duration": null,
+      "animation": "float",
+      "next": null
+    },
+    "HOVER": {
+      "label": "悬停",
+      "file": "04_smile.png",
+      "duration": null,
+      "animation": "float",
+      "next": null
+    },
+    "QUESTION": {
+      "label": "提问",
+      "file": "03_question.png",
+      "duration": 1200,
+      "animation": "pop",
+      "next": "BASE"
+    },
+    "INPUT": {
+      "label": "输入",
+      "file": "05_dots.png",
+      "duration": 1600,
+      "animation": "bubble_pulse",
+      "next": "BASE"
+    },
+    "THINKING": {
+      "label": "思考",
+      "file": "02_drop.png",
+      "duration": 850,
+      "animation": "bubble_pulse",
+      "next": "INPUT"
+    },
+    "LOADING": {
+      "label": "加载",
+      "file": "02_drop.png",
+      "duration": 850,
+      "animation": "bubble_pulse",
+      "next": "INPUT"
+    },
+    "SUCCESS_HEART": {
+      "label": "完成",
+      "file": "01_heart.png",
+      "duration": 1450,
+      "animation": "heart_bounce",
+      "next": "BASE"
+    },
+    "SUCCESS_SMILE": {
+      "label": "微笑回应",
+      "file": "04_smile.png",
+      "duration": 1500,
+      "animation": "pop",
+      "next": "BASE"
+    },
+    "NOTIFICATION": {
+      "label": "通知",
+      "file": "06_music.png",
+      "duration": 1550,
+      "animation": "pop",
+      "next": "BASE"
+    },
+    "SPECIAL": {
+      "label": "困惑",
+      "file": "07_confused.png",
+      "duration": 1550,
+      "animation": "pop",
+      "next": "BASE"
+    },
+    "ERROR": {
+      "label": "错误",
+      "file": "08_exclaim.png",
+      "duration": 1800,
+      "animation": "shake",
+      "next": "SLEEP"
+    }
+  }
+}
