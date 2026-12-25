@@ -3,7 +3,7 @@
 async function start() {
   const host = window.desktop;
   const canvas = document.querySelector('canvas');
-  const { manifest, pictures, paused, passthrough, palettes, color } = await host.config();
+  const { manifest, pictures, paused, passthrough, palettes, color, nativeAlpha, motion, bubbles } = await host.config();
   const images = new Map();
   await Promise.all(Object.entries(pictures).map(async ([file, url]) => {
     const image = new Image();
@@ -12,7 +12,11 @@ async function start() {
     images.set(file, image);
   }));
 
-  const painter = new PetPainter(canvas);
+  const painter = new PetPainter(canvas, nativeAlpha ? host.shape : null, {motion, bubbles, onRun:host.run});
+  const strokes = new HeadStrokes();
+  let through = passthrough;
+  let over = false, press = null, clickTimer, lastActivity = 0;
+  let thankWithHeart = true;
   painter.setPaused(paused);
   const cycle = ['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'lime', 'green', 'mint'];
   let colorTimer, colorIndex = 0, frozen = paused, selected = color;
@@ -33,19 +37,31 @@ async function start() {
     }, 1600);
   }
   changeColor(color);
+  // Walking changes the idle pose only. It never creates a competing task timer.
+  function display(state, direction = 0) {
+    const walking = state === 'SLEEP' && !frozen && direction !== 0;
+    const { file, animation, label } = manifest.states[walking ? 'HOVER' : state];
+    painter.setSprite(state, images.get(file), animation, walking ? direction : 0);
+    canvas.dataset.state = state;
+    canvas.dataset.walking = String(walking);
+    const movement = Math.abs(direction) === 2 ? '奔跑' : '散步';
+    canvas.setAttribute('aria-label', '祝尼魔 · ' + (walking ? movement : state === 'SLEEP' ? '待机' : label));
+  }
   const machine = new PetMachine({
     states: manifest.states,
     idleMs: manifest.idleMs,
     onChange(state) {
-      const { file, animation, label } = manifest.states[state];
-      painter.setSprite(state, images.get(file), animation);
-      canvas.dataset.state = state;
-      canvas.setAttribute('aria-label', '祝尼魔 · ' + label);
+      strokes.reset();
+      if (state === 'SLEEP' && !press && over) {
+        over = false;
+        canvas.classList.remove('over');
+        host.over(false);
+      }
+      host.idle(state === 'SLEEP');
+      display(state);
     }
   });
 
-  let through = passthrough;
-  let over = false, press = null, clickTimer, lastActivity = 0;
   const cancelClick = () => { clearTimeout(clickTimer); clickTimer = null; };
   function aim(hit) {
     if (over === hit) return;
@@ -55,33 +71,65 @@ async function start() {
     machine.dispatch(hit ? 'mouseenter' : 'mouseleave');
   }
   const target = e => !through && painter.hitTest(e.clientX, e.clientY);
-  function finish() {
+  function finish(cancel = false) {
     if (!press) return;
-    const { pointerId } = press;
+    const { pointerId, moved } = press;
     press = null;
-    if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+    try {
+      if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+    } catch { /* Windows can end capture while the display is suspended. */ }
     canvas.classList.remove('drag');
     host.drag('end');
+    if (moved) painter.react(cancel ? null : 'land');
+  }
+  function releaseInput() {
+    cancelClick();
+    finish(true);
+    strokes.reset();
+    aim(false);
+    lastActivity = 0;
+  }
+  function reply(action,file) {
+    painter.reply(action,images.get(file),file === manifest.states.SUCCESS_HEART.file);
+  }
+  function respondToClick(double) {
+    if (machine.state === 'ERROR') return;
+    if (machine.busy) {
+      const state = double ? 'NOTIFICATION' : 'QUESTION';
+      return reply(double ? 'dance' : 'wave',manifest.states[state].file);
+    }
+    machine.dispatch(double ? 'dblclick' : 'click');
   }
 
   canvas.addEventListener('pointerenter', e => aim(target(e)));
   // Windows may forward only mousemove when transparent pixels ignore input.
   canvas.addEventListener('mousemove', e => { if (!press && !over && target(e)) aim(true); });
-  canvas.addEventListener('pointerleave', () => { if (!press) aim(false); });
+  canvas.addEventListener('pointerleave', () => { strokes.reset(); if (!press) aim(false); });
   canvas.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || press || !target(e)) return;
+    strokes.reset();
+    if (e.button !== 0 || !e.isPrimary || through) return;
+    // A fresh primary press supersedes a button-up lost during a lock/suspend.
+    if (press) finish(true);
+    if (!target(e) && !(nativeAlpha && over && e.isTrusted)) return;
+    if (e.shiftKey || e.ctrlKey) {
+      cancelClick();
+      host.panel(e.ctrlKey ? 'memos' : 'chat');
+      return;
+    }
     aim(true);
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* Accept local events even if capture is unavailable. */ }
     press = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
     host.drag('start');
   });
   canvas.addEventListener('pointermove', e => {
     if (press) {
-      if (!(e.buttons & 1)) return finish();
+      if (e.pointerId !== press.pointerId) return;
+      if (!(e.buttons & 1)) { finish(); aim(target(e)); return; }
       if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 4) {
         press.moved = true;
         cancelClick();
         canvas.classList.add('drag');
+        painter.react('carry');
       }
       if (press.moved) host.drag('move');
       return;
@@ -92,29 +140,42 @@ async function start() {
       lastActivity = now;
       machine.dispatch('mouseenter');
     }
+    if (over && !frozen && !e.buttons && machine.state === 'HOVER' &&
+        !['land','carry'].includes(canvas.dataset.action)) {
+      if (strokes.move(e.clientX*20/canvas.clientWidth,e.clientY*37/canvas.clientHeight,now)) {
+        cancelClick();
+        painter.react('pet',thankWithHeart ? images.get(manifest.states.SUCCESS_HEART.file) : null);
+        thankWithHeart = !thankWithHeart;
+      }
+    } else strokes.reset();
   });
   canvas.addEventListener('pointerup', e => {
     if (!press || e.pointerId !== press.pointerId || e.button !== 0) return;
-    const click = !press.moved && target(e);
+    // Only the down position has to hit the sprite. A blink, jump or new
+    // bubble can move that pixel before the same pointer comes back up.
+    const click = !through && !press.moved && Math.hypot(e.clientX-press.x,e.clientY-press.y)<4;
     finish();
-    if (!click || machine.busy || machine.state === 'ERROR') return;
+    if (!click || machine.state === 'ERROR') return;
     if (clickTimer !== null && clickTimer !== undefined) {
       cancelClick();
-      machine.dispatch('dblclick');
+      respondToClick(true);
     } else {
-      clickTimer = setTimeout(() => { clickTimer = null; machine.dispatch('click'); }, 285);
+      clickTimer = setTimeout(() => { clickTimer = null; respondToClick(false); }, 380);
     }
   });
-  canvas.addEventListener('lostpointercapture', finish);
-  canvas.addEventListener('pointercancel', finish);
-  window.addEventListener('blur', finish);
+  for (const type of ['lostpointercapture','pointercancel']) {
+    canvas.addEventListener(type, e => {
+      if (press?.pointerId === e.pointerId && (type === 'pointercancel' || !canvas.hasPointerCapture(e.pointerId))) releaseInput();
+    });
+  }
+  window.addEventListener('blur', releaseInput);
   canvas.addEventListener('contextmenu', e => {
     e.preventDefault();
     if (target(e)) { cancelClick(); finish(); host.menu(); }
   });
 
   function dispatch(name, detail) {
-    if (!['mouseenter','mouseleave'].includes(name)) cancelClick();
+    if (!['mouseenter','mouseleave','request-progress'].includes(name)) cancelClick();
     return machine.dispatch(name, detail);
   }
   function setState(state) { cancelClick(); return machine.setState(state); }
@@ -129,18 +190,32 @@ async function start() {
   host.action(message => {
     switch (message.type) {
       case 'set': setState(message.state); break;
+      case 'reply': reply(message.action,message.file); break;
+      case 'hidden': painter.setHidden(message.value); break;
+      case 'repaint': painter.repaint(); break;
       case 'event': dispatch(message.name, message.detail); break;
+      case 'walk':
+        if (machine.state === 'SLEEP') display('SLEEP', message.direction);
+        break;
       case 'pause':
+        strokes.reset();
         frozen = message.value;
         painter.setPaused(frozen);
+        if (frozen && canvas.dataset.walking === 'true') display(machine.state);
         changeColor(selected);
         break;
       case 'color': changeColor(message.value); break;
-      case 'through': through = message.value; finish(); aim(false); break;
-      case 'leave': finish(); cancelClick(); aim(false); break;
+      case 'bubbles': painter.setBubbles(message.value); break;
+      case 'motion':
+        if (machine.state === 'HOVER') setState('SLEEP');
+        painter.setMotion(message.value);
+        break;
+      case 'through': through = message.value; releaseInput(); break;
+      case 'leave': releaseInput(); break;
     }
   });
   window.addEventListener('beforeunload', () => { clearInterval(colorTimer); machine.destroy(); painter.destroy(); });
-  host.ready();
+  // Let Chromium submit the first transparent frame before showing the window.
+  requestAnimationFrame(() => requestAnimationFrame(() => host.ready()));
 }
 start().catch(err => window.desktop.failed(err.stack || String(err)));

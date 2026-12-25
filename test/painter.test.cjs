@@ -8,12 +8,13 @@ const code = readFileSync(require.resolve('../src/painter.js'), 'utf8');
 const original = [0x4591c5, 0x325e85, 0x6edde9, 0x060c3c, 0xd691e1, 0xffffff];
 
 // 记录 Canvas 2D 的绘制命令，使用可控时钟验证动画时序及所有缩放档的边界。
-function rig(unit = 7, dpr = 1) {
+function rig(unit = 7, dpr = 1, config = {motion:'still', bubbles:'always'}) {
   let now = 0, timer = null, resize;
   const calls = [];
   const bodyWrites = [];
   const pixels = (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
   class OffscreenCanvas {
+    constructor(width,height) { this.width=width; this.height=height; }
     getContext() { return this; }
     createImageData = pixels;
     getImageData(x, y, w, h) {
@@ -42,8 +43,13 @@ function rig(unit = 7, dpr = 1) {
     drawImage(image, ...rect) { calls.push(rect); },
     getImageData(x, y) { return { data: [0, 0, 0, x === 14 && y === 28 ? 255 : 0] }; }
   };
-  const canvas = { clientWidth: unit * 20, clientHeight: unit * 37, getContext: () => ctx };
+  const canvas = {
+    clientWidth: unit * 20, clientHeight: unit * 37, getContext: () => ctx,
+    addEventListener(name, fn) { this[name] = fn; },
+    removeEventListener(name) { delete this[name]; }
+  };
   const window = {
+    JunimoGestures: require('../src/gestures.js'),
     devicePixelRatio: dpr,
     addEventListener: (_, fn) => { resize = fn; },
     removeEventListener: () => { resize = null; }
@@ -53,7 +59,7 @@ function rig(unit = 7, dpr = 1) {
     setTimeout: fn => { timer = fn; }, clearTimeout: () => { timer = null; },
     Math: Object.assign(Object.create(Math), { random: () => 0.5 })
   });
-  const painter = new window.PetPainter(canvas);
+  const painter = new window.PetPainter(canvas, null, config);
   return {
     painter, calls, canvas, ctx, bodyWrites,
     set(state) { painter.setSprite(state, states[state], states[state].animation); },
@@ -61,6 +67,81 @@ function rig(unit = 7, dpr = 1) {
     active: () => !!timer, listening: () => !!resize
   };
 }
+
+test('zero-size display transitions retry and hidden windows suspend until shown', () => {
+  const r=rig();
+  r.set('SLEEP');
+  const w=r.canvas.clientWidth;
+  r.canvas.clientWidth=0;
+  r.tick(30);
+  assert(r.active());
+  r.canvas.clientWidth=w;
+  r.tick(350);
+  assert(r.active() && r.calls.length);
+  r.painter.setHidden(true);
+  assert(!r.active());
+  r.set('THINKING');
+  assert(!r.active());
+  r.painter.setHidden(false);
+  assert(r.active() && r.calls.length);
+  r.painter.destroy();
+});
+
+test('a local expression can briefly overlay a busy pet and expires even if paused', () => {
+  const r=rig(3,2,{bubbles:'auto'});
+  r.set('THINKING');
+  r.painter.reply('dance',states.NOTIFICATION);
+  r.set('INPUT');
+  r.tick(350);
+  assert(r.calls.some(c=>c[2]===18));
+  r.set('SLEEP');
+  r.painter.setPaused(true);
+  r.painter.reply('wave',states.HOVER);
+  assert(r.calls.some(c=>c[2]===16));
+  r.tick(2400);
+  assert(!r.active());
+  assert(!r.calls.some(c=>c[2]===16));
+});
+
+test('a paused transparent canvas repaints after restore without restarting animation', () => {
+  const r = rig();
+  r.set('SLEEP');
+  r.painter.setPaused(true);
+  const expected = r.calls.slice();
+  for (const refresh of [r.painter.repaint, r.canvas.contextrestored]) {
+    r.calls.length = 0;
+    refresh();
+    assert.deepEqual(r.calls, expected);
+    assert.equal(r.active(), false);
+  }
+  r.painter.destroy();
+  assert.equal(r.canvas.contextrestored, undefined);
+});
+
+test('window outline preserves holes and rounds outwards at fractional screen scales', () => {
+  const {outline} = require('../src/painter.js');
+  const width = 43, height = 35;
+  const data = new Uint8ClampedArray(width*height*4);
+  for (let y=3; y<32; y++) {
+    for (let x=4; x<39; x++) {
+      if (x>10 && x<33 && y>10 && y<23) continue;
+      data[(y*width+x)*4+3] = 255;
+    }
+  }
+  for (const scale of [1,1.25,1.5,1.75,2,2.5,3]) {
+    const rects = outline({data,width,height},scale);
+    assert.equal(rects.length,4);
+    const contains = (x,y) => rects.some(r => r.x*scale<=x && r.y*scale<=y &&
+      (r.x+r.width)*scale>=x+1 && (r.y+r.height)*scale>=y+1);
+    for (let y=0; y<height; y++) for (let x=0; x<width; x++) {
+      const solid = !!data[(y*width+x)*4+3];
+      if (solid || scale === 1) assert.equal(contains(x,y),solid);
+    }
+    assert(!contains(0,0) && !contains(21,17) && !contains(width-1,height-1));
+  }
+  data.fill(0);
+  assert.deepEqual(outline({data,width,height},2),[]);
+});
 
 test('palette remaps only three colors and restores cached state without interrupting animation', () => {
   const r = rig();
@@ -137,13 +218,153 @@ test('state transitions preserve pulse phase and only the heart bounces', () => 
   assert.equal(r.calls[1][4], 21);
 });
 
+test('walking alternates the planted foot every 250 ms and mirrors for leftward travel', () => {
+  for (const direction of [-1, 1]) {
+    const r = rig();
+    r.set('SLEEP');
+    r.painter.setWalking(direction);
+    const start = r.calls.slice();
+    assert.deepEqual(start[1], [1, 18, 14, 14, 21, 140, 98, 98]);
+    assert.deepEqual(start[2], [3, 32, 1, 1, 35, 238, 7, 7]);
+    assert.deepEqual(start[3], [12, 32, 1, 1, 98, 238, 7, 7]);
+    for (const t of [125, 375, 625, 875]) {
+      r.tick(t);
+      const leftUp = (t % 500 < 250) === (direction === 1);
+      const air = r.calls[leftUp ? 2 : 3], ground = r.calls[leftUp ? 3 : 2];
+      assert.equal(ground[5] + ground[7], 245);
+      assert.ok(air[5] + air[7] < 245);
+      assert.ok(r.calls[1][5] < start[1][5]);
+      assert.ok(r.calls[2][4] > start[2][4] && r.calls[3][4] < start[3][4]);
+      const pose = r.calls.slice();
+      r.painter.setWalking(direction);
+      r.painter.setPalette({ body: '#87af41', shadow: '#406c2f', light: '#c5e742' });
+      assert.deepEqual(r.calls, pose);
+    }
+    r.tick(1000);
+    assert.deepEqual(r.calls, start);
+    r.painter.destroy();
+  }
+});
+
+test('stopping, pausing and leaving idle immediately restore both original feet', () => {
+  const r = rig();
+  r.set('SLEEP');
+  const normal = () => {
+    assert.equal(r.calls.length, 2);
+    assert.deepEqual(r.calls[1].slice(0, 4), [1, 18, 14, 15]);
+  };
+  r.painter.setWalking(1);
+  r.tick(125);
+  r.painter.setWalking(0);
+  normal();
+  r.painter.setWalking(-1);
+  r.tick(250);
+  r.painter.setPaused(true);
+  normal();
+  r.painter.setWalking(1);
+  assert.equal(r.active(), false);
+  r.painter.setPaused(false);
+  normal();
+  r.painter.setWalking(1);
+  r.tick(375);
+  r.set('HOVER');
+  r.painter.setWalking(-1);
+  normal();
+  r.set('SLEEP');
+  normal();
+  r.painter.destroy();
+});
+
+test('idle actions are preempted by work, walking and pause without leaving a stale bubble', () => {
+  const r = rig(3,2,{motion:'hop',bubbles:'auto'});
+  const hasBubble = () => r.calls.some(rect => rect[2]===16 && rect[3]===16);
+  r.set('SLEEP');
+  r.tick(450);
+  assert(!hasBubble());
+  assert(r.calls[0][5] < 105);
+  r.set('THINKING');
+  assert(hasBubble());
+  r.painter.setMotion('dance');
+  assert(hasBubble());
+  r.painter.setBubbles('off');
+  assert(!hasBubble());
+  r.set('SUCCESS_HEART');
+  r.tick(670);
+  assert(!hasBubble());
+  assert.equal(r.calls.length,1);
+  r.painter.setBubbles('work');
+  assert(hasBubble());
+  r.set('SLEEP');
+  r.painter.setWalking(1);
+  r.tick(820);
+  assert(!hasBubble());
+  assert.equal(r.calls[0][3],14);
+  r.painter.setPaused(true);
+  assert(!hasBubble() && !r.active());
+  r.painter.setBubbles('always');
+  assert(hasBubble() && !r.active());
+  r.painter.destroy();
+});
+
+test('head strokes only borrow the heart image, work supersedes reactions, hidden mode stays quiet', () => {
+  const r = rig(3,2,{});
+  const bubble = () => r.calls.some(rect => rect[2]===16 && rect[3]===16);
+  r.set('HOVER');
+  assert(!bubble());
+  r.painter.react('pet',states.SUCCESS_HEART);
+  assert(bubble());
+  r.tick(250);
+  r.painter.setBubbles('off');
+  assert(!bubble());
+  r.painter.setBubbles('auto');
+  r.set('INPUT');
+  assert(bubble());
+  r.painter.react('pet',states.SUCCESS_HEART);
+  assert.equal(r.calls.length,2);
+  r.set('SLEEP');
+  assert(!bubble());
+  r.set('HOVER');
+  r.painter.react('pet',states.SUCCESS_HEART);
+  r.tick(1900);
+  assert(!bubble());
+  r.painter.destroy();
+});
+
+test('new actions, lifted items, carrying and falling fit all sizes at fractional DPI', () => {
+  for (const unit of [3,14/3,7,10,14]) for (const scale of [1,1.25,1.5,1.75,2]) {
+    let runs=0;
+    const r = rig(unit,scale,{onRun:() => runs++});
+    r.set('SLEEP');
+    let now = 0;
+    for (const mode of ['nap','apple','treasure','spin','run','carry','land']) {
+      if (mode==='carry' || mode==='land') r.painter.react(mode);
+      else r.painter.setMotion(mode);
+      const duration=require('../src/gestures.js').durations[mode];
+      for (let offset=0; offset<duration; offset+=40) {
+        r.tick(now+offset);
+        for (const rect of r.calls) {
+          const [x,y,w,h]=rect.slice(4);
+          assert(rect.every(Number.isInteger),mode);
+          assert(x>=0 && y>=0 && x+w<=r.canvas.width && y+h<=r.canvas.height,mode);
+        }
+      }
+      now += duration;
+      r.tick(now);
+    }
+    assert.equal(runs,1);
+    r.painter.destroy();
+  }
+});
+
 test('all sprite drawing stays within the window on integer and fractional displays', () => {
   for (const unit of [3, 4, 14/3, 5, 6, 7, 8, 10, 12, 14]) {
     for (const dpr of [1, 1.25, 1.5, 1.75, 2]) {
       const r = rig(unit, dpr);
       let time = 0;
-      for (const state of Object.keys(states)) {
-        r.set(state);
+      for (const state of [...Object.keys(states), 'walk-left', 'walk-right']) {
+        const walk = state.startsWith('walk-');
+        r.set(walk ? 'SLEEP' : state);
+        if (walk) r.painter.setWalking(state === 'walk-left' ? -1 : 1);
         for (let i = 0; i <= 1700; i += 23) {
           r.tick(time + i);
           for (const rect of r.calls) {

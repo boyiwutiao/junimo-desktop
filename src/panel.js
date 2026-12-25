@@ -1,78 +1,228 @@
 'use strict';
-
-const form = document.querySelector('form');
-const message = document.querySelector('#message');
-const options = document.querySelector('fieldset');
-const submit = document.querySelector('[type="submit"]');
-const reset = document.querySelector('#reset');
-const statusLine = document.querySelector('#status');
-const preview = document.querySelector('#preview');
-let active = null;
-let typingTimer;
-window.demo.followColor(key => {
-  document.querySelector('#body-color').src = '../assets/colors/' + key + '.png';
-});
-
-function show(text, sprite) {
-  statusLine.textContent = text;
-  preview.src = '../assets/junimo/' + sprite + '.png';
+const $ = selector => document.querySelector(selector);
+const node = (tag,text,cls) => {
+  const el=document.createElement(tag);
+  if (text) el.textContent=text;
+  if (cls) el.className=cls;
+  return el;
+};
+let config, painter, color, editing, sending=false, completed=false, revision=0, errorTimer;
+const images=new Map();
+async function request(type,data) {
+  const result = await window.cottage.request(type,data);
+  if (result?.error) throw new Error(result.error);
+  return result;
 }
-
-function lock(busy) {
-  message.disabled = options.disabled = submit.disabled = busy;
-  document.body.classList.toggle('busy', busy);
-  submit.textContent = busy ? '演示中…' : '开始演示';
-  reset.textContent = busy ? '停止演示' : '恢复休眠';
+function report(err) {
+  clearTimeout(errorTimer);
+  $('#error').textContent=err.message;
+  $('#error').hidden=false;
+  errorTimer=setTimeout(()=>{ $('#error').hidden=true; },3300);
 }
-
-message.addEventListener('input', () => {
-  if (active) return;
-  clearTimeout(typingTimer);
-  window.demo.send('input');
-  show('正在输入，桌宠会显示省略号。', '05_dots');
-  typingTimer = setTimeout(() => show('选好结果，就可以开始演示了。', '09_sleep'), 1600);
-});
-
-form.addEventListener('submit', event => {
-  event.preventDefault();
-  if (active) return;
-  clearTimeout(typingTimer);
-  const result = form.elements.result.value;
-  const id = crypto.randomUUID();
-  active = { id, timers: [] };
-  lock(true);
-  window.demo.send('request-start', { id });
-  show('祝尼魔正在思考…', '02_drop');
-  for (const delay of [850, 1700, 2550]) {
-    active.timers.push(setTimeout(() => {
-      if (active?.id !== id) return;
-      window.demo.send('request-progress', { id });
-      show('祝尼魔正在思考…', delay === 1700 ? '02_drop' : '05_dots');
-    }, delay));
-  }
-  active.timers.push(setTimeout(() => {
-    if (active?.id !== id) return;
-    active = null;
-    lock(false);
-    if (result === 'error') {
-      window.demo.send('request-error', { id });
-      show('模拟失败，桌宠会抖一抖。', '08_exclaim');
-    } else {
-      const smile = result === 'smile';
-      window.demo.send('request-success', { id, smile });
-      show(smile ? '完成啦，送你一个微笑。' : '完成啦，送你一颗爱心。', smile ? '04_smile' : '01_heart');
+function tint(key) {
+  if (!config?.palettes[key]) return;
+  color=key;
+  painter.setPalette(config.palettes[key]);
+}
+function animate(result) {
+  painter.reply(result.action,images.get(result.file),result.file==='01_heart.png');
+}
+function sticker(result) {
+  const el=node('button',null,'sticker');
+  el.title='再看一次';
+  const pet=node('img',null,'face');
+  pet.src='../assets/colors/'+color+'.png';
+  pet.alt='祝尼魔';
+  const clip=node('span');
+  const bubble=node('img',null,'emotion');
+  bubble.alt=config.images.find(img=>img.file===result.file).label;
+  bubble.src=images.get(result.file).src;
+  clip.append(bubble);
+  el.append(pet,clip);
+  el.onclick=()=>animate(result);
+  return el;
+}
+const input=$('#message');
+function inputState() { $('#send').disabled=sending || !input.value.trim(); }
+async function say(text) {
+  if (sending || !text.trim()) return;
+  sending=true;
+  inputState();
+  try {
+    const result=await request('say',text);
+    const history=$('#history');
+    $('#empty').hidden=true;
+    history.hidden=$('#clear').hidden=false;
+    history.append(node('div',text.trim(),'out'),sticker(result));
+    while (history.childElementCount>160) history.firstElementChild.remove();
+    history.scrollTop=history.scrollHeight;
+    animate(result);
+    input.value='';
+    input.focus();
+  } catch (err) { report(err); }
+  finally { sending=false; inputState(); }
+}
+function wireChat() {
+  input.oninput=inputState;
+  input.onkeydown=e=>{
+    if (e.key==='Enter' && !e.shiftKey && !e.isComposing && e.keyCode!==229) {
+      e.preventDefault();
+      say(input.value);
     }
-  }, 3000));
-});
-
-function stop() {
-  clearTimeout(typingTimer);
-  if (active) active.timers.forEach(clearTimeout);
-  active = null;
-  window.demo.send('reset');
-  lock(false);
-  show('已恢复休眠。', '09_sleep');
+  };
+  $('#composer').onsubmit=e=>{ e.preventDefault(); say(input.value); };
+  document.querySelectorAll('.prompts button').forEach(btn=>{ btn.onclick=()=>say(btn.textContent); });
+  $('#clear').onclick=()=>{
+    $('#history').replaceChildren();
+    $('#history').hidden=$('#clear').hidden=true;
+    $('#empty').hidden=false;
+    input.focus();
+  };
 }
 
-reset.addEventListener('click', stop);
-window.addEventListener('pagehide', () => { if (active) stop(); });
+function localTime(time) {
+  if (time==null) return '';
+  const d=new Date(time);
+  return new Date(time-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+}
+function showList() {
+  editing=null;
+  $('#editor').hidden=true;
+  $('#browse').hidden=false;
+  refresh();
+}
+function edit(item=null) {
+  editing=item;
+  $('#browse').hidden=true;
+  $('#editor').hidden=false;
+  $('#editing').textContent=item?'编辑备忘录':'新建备忘录';
+  $('#delete').hidden=!item;
+  $('#delete').textContent='删除';
+  $('#note').value=item?.text||'';
+  $('#when').value=localTime(item?.remindAt);
+  $('#note').focus();
+}
+function memoRow(item) {
+  const row=node('div',null,'note-row');
+  const box=node('input');
+  box.type='checkbox';
+  box.checked=item.done;
+  box.setAttribute('aria-label',item.done?'恢复待办':'标为完成');
+  box.onchange=async()=>{
+    box.disabled=true;
+    try { await request('save',{id:item.id,done:box.checked}); await refresh(); }
+    catch(err) { box.checked=item.done; box.disabled=false; report(err); }
+  };
+  const button=node('button');
+  button.title='编辑备忘录';
+  button.append(node('span',item.text));
+  if (item.remindAt!=null) {
+    const prefix=item.done?'已完成':item.notifiedAt?'已提醒':'提醒';
+    button.append(node('time',prefix+' · '+localTime(item.remindAt).replace('T',' '),item.notifiedAt?'sent':''));
+  }
+  button.onclick=()=>edit(item);
+  row.append(box,button);
+  return row;
+}
+async function refresh() {
+  const run=++revision;
+  try {
+    const all=await request('list');
+    if (run!==revision) return;
+    const total=all.filter(m=>!m.done).length;
+    $('#count').textContent=String(total);
+    $('#count').hidden=!total;
+    $('#todo').setAttribute('aria-pressed',String(!completed));
+    $('#done').setAttribute('aria-pressed',String(completed));
+    const items=all.filter(m=>m.done===completed);
+    if (!completed) items.sort((a,b)=>(a.remindAt??Infinity)-(b.remindAt??Infinity));
+    const list=$('#items');
+    list.replaceChildren(...items.map(memoRow));
+    if (!items.length) {
+      const empty=node('div',null,'no-notes');
+      const image=node('img');
+      image.src='../assets/colors/'+color+'.png';
+      image.alt='';
+      empty.append(image,node('h2',completed?'还没有完成的事项':'还没有待办'),
+        node('p',completed?'勾选完成后，备忘录会移到这里。':'点「新建」记一件事，也可以定个提醒。'));
+      list.append(empty);
+    }
+  } catch (err) {report(err);}
+}
+function wireMemos() {
+  $('#todo').onclick=()=>{ completed=false; refresh(); };
+  $('#done').onclick=()=>{ completed=true; refresh(); };
+  $('#add').onclick=()=>edit();
+  $('#cancel').onclick=showList;
+  $('#soon').onclick=()=>{ $('#when').value=localTime(Math.ceil(Date.now()/60000)*60000+600000); };
+  $('#tomorrow').onclick=()=>{
+    const d=new Date();
+    d.setDate(d.getDate()+1);
+    d.setHours(9,0,0,0);
+    $('#when').value=localTime(d);
+  };
+  $('#unset').onclick=()=>{ $('#when').value=''; };
+  $('#editor').onsubmit=async e=>{
+    e.preventDefault();
+    if ($('#save').disabled) return;
+    $('#save').disabled=true;
+    try {
+      const time=$('#when').value;
+      const changed=time!==localTime(editing?.remindAt);
+      const remindAt=time ? new Date(time).getTime() : null;
+      if (changed && time && (!Number.isFinite(remindAt) || remindAt<=Date.now() || localTime(remindAt)!==time)) {
+        throw new Error('请选一个将来的提醒时间。');
+      }
+      const patch={id:editing?.id,text:$('#note').value};
+      if (changed) patch.remindAt=remindAt;
+      if (changed && time) patch.done=false;
+      const saved=await request('save',patch);
+      completed=saved.done;
+      showList();
+    } catch(err) {report(err);}
+    finally {$('#save').disabled=false;}
+  };
+  $('#delete').onclick=async()=>{
+    if (!editing) return;
+    if ($('#delete').textContent==='删除') { $('#delete').textContent='确认删除'; return; }
+    try {await request('remove',editing.id); showList();}
+    catch(err) {report(err);}
+  };
+}
+function page(name) {
+  const chat=name==='chat';
+  $('#chat').hidden=!chat;
+  $('#memos').hidden=chat;
+  $('#chat-tab').setAttribute('aria-pressed',String(chat));
+  $('#memos-tab').setAttribute('aria-pressed',String(!chat));
+  if (chat) input.focus();
+  else refresh();
+}
+async function start() {
+  config=await request('init');
+  await Promise.all(config.images.map(async ({file})=>{
+    const img=new Image();
+    img.src='../assets/junimo/'+file;
+    await img.decode();
+    images.set(file,img);
+  }));
+  painter=new PetPainter($('canvas'),null,{motion:'auto',bubbles:'auto'});
+  tint(config.tint);
+  painter.setSprite('SLEEP',images.get('09_sleep.png'),'float');
+  window.cottage.listen(({type,data})=>{
+    if (type==='tint') tint(data);
+    if (type==='page') {
+      if (data==='memos' && $('#editor').hidden) completed=false;
+      page(data);
+    }
+    if (type==='refresh') refresh();
+  });
+  $('#chat-tab').onclick=()=>page('chat');
+  $('#memos-tab').onclick=()=>page('memos');
+  wireChat();
+  wireMemos();
+  page(config.page);
+  await refresh();
+  document.body.dataset.ready='true';
+}
+start().catch(report);

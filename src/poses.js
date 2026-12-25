@@ -1,0 +1,254 @@
+'use strict';
+
+// Distances use the original pixel grid. Timelines contain discrete drawing
+// keys and continuous offsets so a translation never creates a new bitmap.
+const JunimoPoses = (() => {
+  const durations = {
+    nap:4800, apple:3480, treasure:3120, spin:1920, run:1800,
+    pet:1450, carry:1200, land:800, work:1700
+  };
+  const arc = t => 4*t*(1-t);
+  function animate(p,name,ms) {
+    const left = durations[name]-ms;
+    const edge = Math.min(ms,left);
+    const beat = Math.floor(ms/150);
+    switch (name) {
+      case 'nap':
+        p.face = 'closed';
+        p.squat = true;
+        p.sprout = -1;
+        if (edge >= 200) {
+          p.model = 'nap';
+          p.frame = edge < 440 ? 2 : Math.floor((ms-440)/830)%2;
+        }
+        break;
+      case 'apple':
+        p.squat = edge < 360;
+        if (edge < 180) { p.right = 'low'; break; }
+        p.model = 'apple';
+        p.frame = edge < 360 ? 2 : edge < 540 ? 1 : 0;
+        p.face = ms > 880 && ms < 2100 ? 'happy' : 'hug';
+        p.sprout = beat%8 < 4 ? -1 : 0;
+        p.dx = 0.38*Math.sin(ms*Math.PI/870);
+        break;
+      case 'treasure':
+        if (edge < 240) { p.squat = true; p.left = p.right = 'low'; break; }
+        p.model = 'treasure';
+        p.frame = edge < 360 ? 2 : edge < 480 ? 1 : 0;
+        p.shine = beat%6;
+        p.left = p.right = 'up';
+        p.face = ms > 520 && ms < 1820 ? 'happy' : 'open';
+        p.lift = Math.max(0,1-Math.abs(ms-690)/300)*0.65;
+        break;
+      case 'spin': {
+        const step = Math.floor((ms+60)/120);
+        p.model = 'spin';
+        p.frame = step%8;
+        p.face = 'turn';
+        p.sprout = step%4 < 2 ? -1 : 1;
+        p.lift = 1.1*arc((ms%480)/480);
+        p.left = p.right = 'out';
+        break;
+      }
+      case 'run':
+        p.model = 'run';
+        p.frame = Math.floor(ms/45)%8;
+        p.facing = 1;
+        p.face = 'side';
+        p.lift = 0.92*arc((ms%180)/180);
+        break;
+      case 'pet':
+        p.face = 'happy';
+        p.sprout = beat%2 ? -1 : 1;
+        p.squat = ms < 180 || (ms>740 && ms<900);
+        p.left = p.right = p.squat ? 'hip' : (beat%3 ? 'high' : 'out');
+        p.lift = ms > 180 && ms < 740 ? arc((ms-180)/560) : 0;
+        break;
+      case 'carry': {
+        const t = ms*Math.PI/600;
+        p.model = 'carry';
+        p.frame = Math.floor(ms/150)%8;
+        p.sprout = Math.round(Math.sin(t));
+        p.dx = 0.7*Math.sin(t);
+        // The raster has two extra rows below the body for the dangling legs.
+        p.lift = 2.5 - Math.abs(p.dx)*0.4;
+        p.face = 'surprise';
+        break;
+      }
+      case 'land':
+        if (ms < 300) {
+          p.lift = 4.5*(1-(ms/300)**2);
+          p.left = p.right = 'high';
+          p.face = 'surprise';
+        } else if (ms < 380 || (ms >= 650 && ms < 730)) {
+          p.squat = true;
+          p.face = 'closed';
+          p.left = p.right = 'low';
+        } else if (ms < 650) {
+          p.lift = 1.45*arc((ms-380)/270);
+          p.left = p.right = 'out';
+          p.face = 'happy';
+        }
+        break;
+      case 'work':
+        p.model = 'work';
+        p.frame = Math.floor(ms/170);
+        p.sprout = p.frame%3 ? 1 : 0;
+        p.face = 'focus';
+        p.left = 'hip';
+        break;
+    }
+    return p;
+  }
+
+  // Small original props, using the pet's navy outline. Colors are RGBA in the
+  // same memory order as ImageData. B,S,T,P and # come from the current pet.
+  const color = rgb => (0xff000000 | ((rgb&255)<<16) | (rgb&0xff00) | (rgb>>>16))>>>0;
+  const props = Object.fromEntries(Object.entries({
+    W:0xfff9dd, Y:0xffdf55, O:0xf49030, D:0xb64b25, R:0xf44950, r:0xaa2041,
+    G:0x80d249, g:0x37804b, V:0xaf76ff, v:0x6e3dc8, L:0xe6c7ff,
+    C:0xa05831, c:0x673425, U:0x457999, H:0xf5a892
+  }).map(([k,v]) => [k,color(v)]));
+  const apple = [
+    '...cGG.', '...cg..', '.##.##.', '#RWRRR#', '#RRRRr#', '#RRRrr#', '.#rrr#.', '..###..'
+  ];
+  const treasures = [
+    ['...gGGg..','....g....','...#Y#...','###YWY###','#YWWYYYO#','.#YYYOO#.','.#OOYOO#.','.#O#.#O#.'],
+    ['.........','..#####..','.#LWLLV#.','#LWLVVVv#','#VVVVvvv#','.#VvVvv#.','..#vvv#..','...###...'],
+    ['..G.gGG..','..gGGg...','...g#g...','..#YOOD#.','..#OOOD#.','..#YOOD#.','...#OD#..','....#D#..','.....#...']
+  ];
+  const book = ['.##YY##.','#CWWWWC#','#CWWWWC#','#CWWWWC#','#CWWWWC#','.######.'];
+
+  function drawSpecial(source,p,base) {
+    const raised = p.model === 'treasure';
+    const rows = raised || p.model === 'carry' ? 25 : 15;
+    const data = new Uint32Array(20*rows);
+    const offset = (rows-15)*20;
+    const colors = {...props, '#':source[130], B:source[7], S:source[161], T:source[144], P:source[157]};
+    const put = (x,y,c='#') => { data[offset+y*20+x]=colors[c]; };
+    const stamp = (x,y,pattern) => pattern.forEach((row,dy) => {
+      for (let dx=0; dx<row.length; dx++) if (row[dx]!=='.') put(x+dx,y+dy,row[dx]);
+    });
+    const points = (coords,c) => { for (const [x,y] of coords) put(x,y,c); };
+    const flip = () => {
+      for (let i=0; i<data.length; i+=20) data.subarray(i,i+20).reverse();
+    };
+    const f = p.frame;
+    if (p.model === 'nap') {
+      // The lower half stays planted while the back rises and falls.
+      const y = f===2 ? 2 : 4+f;
+      stamp(2,y,[
+        '....BB..........','......#.........','....########....',
+        '..##TTTB#TTT##..','.#TBBSSSSSBBBT#.','#TBBBBBBBBBBBBT#'
+      ]);
+      for (let row=y+6; row<11; row++) stamp(2,row,['#SBBBBBBBBBBBBS#']);
+      stamp(2,11,['#SBBBBBBBBBBBBS#','#SB###BBBB###BS#',
+        '.#BPPBBSBBBPPB#.','..############..']);
+      points([[1,13],[2,13],[2,14],[3,14],[4,13],[18,13],[17,13],[17,14],[16,14],[15,13]]);
+      return data;
+    }
+    // The same profile is used for the side views of a turn and a sprint.
+    if (p.model === 'spin' || p.model === 'run') {
+      const running = p.model === 'run';
+      const view = running ? 2 : Math.min(f,8-f);
+      if (!view) return base;
+      const side = view===2;
+      const back = view>=3;
+      const lean = running ? 1 : 0;
+      stamp(4+lean,0,[
+        '....B.......','.....#......','...######...',
+        '..#TTB#TT#..','.#TBS##SBT#.','#STBSSSSBTS#',
+        '#SBBBBBBBBS#','#BBBBBBBBBB#','#BBBBBBBBBB#','#BBBBBBBBBB#',
+        '#BBBBBBBBBB#','#SBBBBBBBBS#','.#SBBBBBBS#.','..########..'
+      ]);
+      if (side) {
+        stamp(12+lean,9,['.#.','.T.','PP.']);
+        put(12+lean,11,'P');
+        points([[8+lean,7],[7+lean,8],[7+lean,9],[8+lean,10]]);
+      } else if (!back) {
+        stamp(9,9,['#....#','T....T','P.S.PP']);
+        points([[4,6],[3,5],[2,5],[1,4],[15,6],[16,5]]);
+      } else {
+        stamp(6,5,['TBBSSSBT','TBBBBBBT']);
+        stamp(7,11,['SSBBBSS','.SSSSS.']);
+        points([[4,6],[3,5],[2,5],[1,4]]);
+        if (view===4) points([[15,6],[16,5],[17,5],[18,4]]);
+      }
+      if (running) {
+        const step = f%4;
+        const legs = [
+          [[7,14],[13,14]], [[6,13],[5,13],[14,14],[15,13]],
+          [[6,13],[5,12],[4,12],[14,13],[15,13],[16,12]],
+          [[7,14],[6,13],[14,14]]
+        ];
+        points(legs[step]);
+        if (f<4) points([[7,9],[6,9],[5,8],[4,8]]);
+        else points([[8,10],[9,11],[10,11],[11,10]]);
+        points([[16,8],[17,7],[18,7]]);
+        if (step===1 || step===2) points([[1,6],[2,6],[3,6],[2,10],[3,10]],'S');
+        if (p.facing < 0) flip();
+      } else {
+        points(side ? [[8,14],[11,14]] : [[6,14],[13,14]]);
+        if (f>4) flip();
+      }
+      return data;
+    }
+
+    data.set(base,offset - (p.model==='carry' ? 40 : 0));
+    if (p.model === 'carry') {
+      data.fill(0,offset+12*20);
+      const swing = [0,1,2,1,0,-1,-2,-1][f];
+      points([[6,12],[6+Math.sign(swing),13],[6+swing,14],
+        [13,12],[13+Math.sign(swing),13],[13+swing,14]]);
+      points([[9,9],[10,9],[3,9],[3,10],[16,9],[16,10]]);
+      if (swing>0) put(4,11);
+      if (swing<0) put(15,11);
+    } else if (p.model === 'apple') {
+      // Pull the apple in from one side, tuck both hands around the fruit.
+      for (let y=7;y<12;y++) for (let x=6;x<=13;x++) put(x,y,'B');
+      for (const x of [7,12]) {
+        put(x,7);
+        if (p.face==='happy') { put(x-1,8); put(x+1,8); }
+        else put(x,8,'T');
+        put(x<10 ? 6 : 13,9,'P');
+      }
+      const x=6+2*f;
+      stamp(x,7,apple);
+      points([[3,11],[4,12],[5,12],[6,12],[6,11],[16,11],[15,12],[14,12],[13,12],[12,11]]);
+    } else if (raised) {
+      const y=-9+2*f;
+      for (let j=y+6; j<=1; j++) points([[2,j],[17,j]]);
+      points([[3,y+5],[4,y+5],[5,y+5],[14,y+5],[15,y+5],[16,y+5]]);
+      stamp(6,y,treasures[p.item || 0]);
+      if (!f && p.shine!==5) {
+        const x=p.shine<3 ? 3 : 16;
+        put(x,-7,'Y');
+        if (p.shine===1 || p.shine===4) points([[x,-8],[x,-6],[x-1,-7],[x+1,-7]],'W');
+      }
+    } else if (p.model === 'work') {
+      // Clipboard, check marks and a moving pencil. Keep the animation clock
+      // continuous when the status switches between typing and thinking.
+      for (const x of [7,12]) {
+        put(x,7);
+        put(x,8,'T');
+        put(x,9,'B');
+        put(x<10 ? 6 : 13,9,'P');
+        put(x<10 ? 6 : 13,11,'B');
+      }
+      stamp(7,9,book);
+      points([[5,11],[6,12],[7,12]]);
+      const row = f<5 ? 10 : 12;
+      const col = 9+Math.min(f%5,3);
+      for (let x=9;x<=col;x++) put(x,row,'U');
+      if (row===12) stamp(9,10,['UUUU']);
+      put(col,row);
+      for (let i=1;i<=4;i++) put(col+i,row-i,i===4 ? 'R' : 'O');
+      put(col+2,row-3,'Y');
+      points([[16,10],[16,11],[15,11],[col+2,row-2]]);
+    }
+    return data;
+  }
+  return { durations, animate, drawSpecial };
+})();
+if (typeof window !== 'undefined') window.JunimoPoses = JunimoPoses;
+if (typeof module !== 'undefined' && module.exports) module.exports = JunimoPoses;

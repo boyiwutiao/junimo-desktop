@@ -3,16 +3,25 @@ const { Menu } = require('electron');
 const path = require('node:path');
 const palettes = require('../assets/palettes.json');
 const { sizes, size } = require('./placement.cjs');
+const { motions, bubbles } = require('./gestures.js');
 module.exports = function buildMenu({visible, prefs, login, states, actions, link}) {
   const item = (label, click) => ({ label, click });
   const toggle = (label, checked, change) => ({
     label, type: 'checkbox', checked, click: entry => change(entry.checked)
   });
   const separator = {type:'separator'};
+  const choices = (label, options, key) => ({
+    label, submenu: Object.entries(options).map(([value, entry]) => ({
+      label:entry, type:'radio', checked:prefs[key] === value, click:() => actions[key](value)
+    }))
+  });
   const taskStatus = { ready:link.busy ? '生成中' : '已连接', waiting:'等待 Codex', unavailable:'正在重连', off:'已关闭' };
   const inputStatus = { ready:'已连接', waiting:'等待聊天窗口', unavailable:'正在重连', off:'已关闭' };
   return Menu.buildFromTemplate([
     item(visible ? '隐藏桌宠' : '显示桌宠', actions.visibility),
+    item('和祝尼魔说话…', actions.chat),
+    item('备忘录…', actions.memos),
+    separator,
     {
       label: 'Codex 联动',
       submenu: [
@@ -24,7 +33,8 @@ module.exports = function buildMenu({visible, prefs, login, states, actions, lin
         { ...item('重新连接',actions.reconnect), enabled:prefs.codex }
       ]
     },
-    item('互动演示…', actions.demo),
+    choices('待机动作', motions, 'motion'),
+    choices('气泡显示', bubbles, 'bubbles'),
     {
       label: '切换颜色',
       submenu: [
@@ -42,6 +52,7 @@ module.exports = function buildMenu({visible, prefs, login, states, actions, lin
         item(state.label + (['LOADING','THINKING'].includes(key) ? '（循环）' : ''), () => actions.state(key)))
     },
     separator,
+    toggle('待机随机走动', prefs.wander, actions.wander),
     toggle('暂停动画', prefs.paused, actions.pause),
     toggle('窗口置顶', prefs.onTop, actions.top),
     toggle('点击穿透', prefs.through, actions.through),

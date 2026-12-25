@@ -1,0 +1,153 @@
+'use strict';
+
+const {app,BrowserWindow,ipcMain,screen} = require('electron');
+const path = require('node:path');
+const {createMemos} = require('./memos.cjs');
+const {replyTo} = require('./replies.cjs');
+const palettes = require('../assets/palettes.json');
+const manifest = require('../assets/junimo/manifest.json');
+
+function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke}) {
+  const memos = createMemos(app.getPath('userData'));
+  let panel, notice, page = 'chat', timer, dismissTimer, closed = false, pending = [];
+  const active = win => win && !win.isDestroyed();
+  const send = (win,type,data) => {
+    if (active(win) && !win.webContents.isLoadingMainFrame()) win.webContents.send('desk:event',{type,data});
+  };
+  function position(width,height) {
+    const r = pet.getBounds();
+    const a = screen.getDisplayMatching(r).workArea;
+    const left = r.x-width-16;
+    return {
+      x:Math.max(a.x,Math.min(left >= a.x ? left : r.x+r.width+16,a.x+a.width-width-12)),
+      y:Math.max(a.y,Math.min(r.y+r.height-height,a.y+a.height-height-12))
+    };
+  }
+  function create(isNotice) {
+    const width = isNotice ? 348 : 432;
+    const height = isNotice ? 188 : Math.min(636,screen.getDisplayMatching(pet.getBounds()).workArea.height-64);
+    const win = new BrowserWindow({
+      width,height,...position(width,height+(isNotice ? 0 : 38)),useContentSize:true,
+      show:false, title:isNotice ? '祝尼魔提醒' : '祝尼魔小屋', backgroundColor:'#fffaf0',
+      autoHideMenuBar:true, icon, resizable:!isNotice, frame:!isNotice,
+      alwaysOnTop:isNotice || pet.isAlwaysOnTop(), skipTaskbar:isNotice,
+      ...(isNotice ? {} : {minWidth:370,minHeight:490}),
+      webPreferences:runtime('panel-preload.cjs')
+    });
+    win.removeMenu();
+    secure(win);
+    win.loadFile(path.join(__dirname,isNotice ? 'notice.html' : 'panel.html')).catch(err => {
+      if (active(win)) { console.warn(err.message); win.destroy(); }
+    });
+    return win;
+  }
+  function open(next='chat') {
+    page = next==='memos' ? 'memos' : 'chat';
+    if (active(panel)) {
+      send(panel,'page',page);
+      if (!smoke) { if (panel.isMinimized()) panel.restore(); panel.show(); panel.focus(); }
+      return panel;
+    }
+    panel = create(false);
+    panel.once('ready-to-show', () => { if (active(panel) && !smoke) panel.show(); });
+    panel.once('closed', () => { panel = null; });
+    return panel;
+  }
+  function dismiss() {
+    clearTimeout(dismissTimer);
+    if (active(notice)) notice.close();
+    notice = null;
+    pending = [];
+  }
+  function check() {
+    clearTimeout(timer);
+    if (closed || !available()) return;
+    try {
+      const remaining = memos.list().filter(m => !m.done && m.remindAt !== null && m.notifiedAt === null)
+        .sort((a,b)=>a.remindAt-b.remindAt);
+      if (!remaining.length) return;
+      const delay = remaining[0].remindAt-Date.now();
+      if (delay>0) {
+        timer = setTimeout(check,Math.min(60000,delay));
+        return;
+      }
+      if (active(notice)) {
+        if (pending.some(m=>m.id===remaining[0].id)) return;
+        dismiss();
+      }
+      pending = memos.due();
+      if (!pending.length) { timer=setTimeout(check,1000); return; }
+      const win = notice = create(true);
+      win.once('closed', () => {
+        if (notice===win) {
+          clearTimeout(dismissTimer);
+          notice=null; pending=[];
+          if (!closed) { clearTimeout(timer); timer=setTimeout(check,1000); }
+        }
+      });
+    } catch (err) {
+      console.warn(err.message);
+      timer=setTimeout(check,60000);
+    }
+  }
+  function refresh() {
+    send(panel,'refresh');
+    check();
+  }
+  function changed(id) {
+    if (pending.some(item=>item.id===id)) dismiss();
+    refresh();
+  }
+
+  ipcMain.handle('desk:request', (e, type, data) => {
+    const isPanel = active(panel) && e.sender===panel.webContents;
+    const isNotice = active(notice) && e.sender===notice.webContents;
+    if (!isPanel && !isNotice) return;
+    try {
+      if (isNotice) {
+        if (type==='notice') return {items:pending, tint:tint()};
+        if (type==='shown' && available()) {
+          if (!smoke) notice.showInactive();
+          memos.ack(pending.map(m=>m.id));
+          send(panel,'refresh');
+          respond({action:'wave',file:manifest.states.NOTIFICATION.file});
+          // Schedule the next reminder even when this one stays on screen.
+          dismissTimer = setTimeout(() => { dismiss(); check(); },30000);
+          check();
+          return true;
+        }
+        if (type==='open') open('memos');
+        if (['open','dismiss'].includes(type)) { dismiss(); check(); }
+        return;
+      }
+      switch (type) {
+        case 'init': return {page, tint:tint(), palettes, images:manifest.images};
+        case 'say': {
+          const result = replyTo(data);
+          respond(result);
+          return result;
+        }
+        case 'list': return memos.list();
+        case 'save': {
+          if (typeof data?.text==='string' && data.text.length>4000) throw new Error('备忘录最多 4000 个字符。');
+          const saved=memos.save(data);
+          changed(saved.id);
+          return saved;
+        }
+        case 'remove': {
+          const removed = memos.remove(data);
+          changed(data);
+          return removed;
+        }
+      }
+    } catch (err) { return {error:err.message}; }
+  });
+  return {
+    open,check,
+    tint:key => send(panel,'tint',key),
+    sleep() { clearTimeout(timer); dismiss(); },
+    close() { closed=true; clearTimeout(timer); dismiss(); ipcMain.removeHandler('desk:request'); },
+    get notice() {return notice;}, get panel(){return panel;}
+  };
+}
+module.exports={createCompanion};

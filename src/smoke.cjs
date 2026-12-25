@@ -3,11 +3,10 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { once } = require('node:events');
 const { setTimeout: wait } = require('node:timers/promises');
 const { signal } = require('./signals.cjs');
 const colors = require('../assets/palettes.json');
-module.exports = async ({pet, menu, send, openDemo, manifest, pointer}) => {
+module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer, inspect, rest}) => {
   const js = code => pet.webContents.executeJavaScript(code);
   const state = () => js('junimo.state');
   const expected = async (key, timeout=1500) => {
@@ -18,11 +17,32 @@ module.exports = async ({pet, menu, send, openDemo, manifest, pointer}) => {
   const out = process.env.JUNIMO_CAPTURE;
   const capture = async (win, file) => {
     if (!out) return;
-    await wait(120);
+    await win.webContents.capturePage();
+    await wait(300);
     fs.writeFileSync(path.join(out,file), (await win.webContents.capturePage()).toPNG());
   };
   assert.equal(await state(), 'SLEEP');
   assert(pet.isAlwaysOnTop());
+  const option = label => menu().items.find(m => m.label === label);
+  const autoWalk = () => option('待机随机走动').click();
+  assert(option('待机随机走动').checked);
+  autoWalk();
+  if (!require('electron').app.isPackaged && process.argv.includes('--check-alpha')) {
+    return require('../tools/alpha-check.cjs')({pet, option, send});
+  }
+  if (process.argv.includes('--cottage-only')) {
+    return require('./check-panel.cjs')({openPanel,cottage,capture,action:()=>js('document.querySelector("canvas").dataset.action')});
+  }
+  // Synthetic drag input must not overlap real mouse traffic on the desktop.
+  const {screen} = require('electron');
+  const [width,height] = pet.getSize();
+  function moveAwayFromCursor() {
+    const cursor = screen.getCursorScreenPoint();
+    const area = screen.getPrimaryDisplay().workArea;
+    pet.setPosition(area.x + (cursor.x > area.x+area.width/2 ? 24 : area.width-width-24),
+      area.y + (cursor.y > area.y+area.height/2 ? 24 : area.height-height-24));
+  }
+  moveAwayFromCursor();
   pet.showInactive();
   await wait(150);
   const dims = await js('[innerWidth,innerHeight]');
@@ -37,6 +57,25 @@ module.exports = async ({pet, menu, send, openDemo, manifest, pointer}) => {
     const sample=(x,y)=>[...g.getImageData(Math.floor(x*c.width/20),Math.floor(y*c.height/37),1,1).data];
     return {corner:sample(0,0), body:sample(9.5,27.5), fill:sample(5.5,6.5), cheek:sample(6.5,31.5)};
   })()`);
+  const choose = (section,label) => option(section).submenu.items.find(item => item.label === label).click();
+  const action = () => js('document.querySelector("canvas").dataset.action');
+  const balloon = async expectedAlpha => {
+    await wait(60);
+    assert.equal((await sample()).fill[3],expectedAlpha);
+  };
+  await balloon(0);
+  choose('气泡显示','始终显示');
+  await balloon(255);
+  choose('气泡显示','仅任务时显示');
+  send({type:'set',state:'HOVER'});
+  await balloon(0);
+  send({type:'set',state:'THINKING'});
+  await balloon(255);
+  choose('气泡显示','始终隐藏');
+  await balloon(0);
+  choose('气泡显示','互动和任务时显示');
+  send({type:'set',state:'HOVER'});
+  await balloon(255);
   for (const [i,palette] of Object.values(colors).entries()) {
     choices[i].click();
     await wait(25);
@@ -47,6 +86,8 @@ module.exports = async ({pet, menu, send, openDemo, manifest, pointer}) => {
     assert.deepEqual(pixels.cheek,[214,145,225,255]);
   }
   console.log('12 colors, white bubble, cheek and transparent margin OK');
+  choose('气泡显示','点击、摸头和任务时显示');
+  await balloon(0);
   for (const key of Object.keys(manifest.states)) {
     assert(await js('junimo.setState(' + JSON.stringify(key) + ')'));
     assert.equal(await state(),key);
@@ -58,12 +99,45 @@ module.exports = async ({pet, menu, send, openDemo, manifest, pointer}) => {
   send({type:'pause',value:false});
   send({type:'set',state:'SLEEP'});
   await expected('SLEEP');
+  const highestPixel = () => js(`(() => {
+    const c = document.querySelector('canvas');
+    const pixels = c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+    for (let i=3;i<pixels.length;i+=4) if (pixels[i]) return Math.floor(i/(c.width*4))*37/c.height;
+  })()`);
+  for (const label of ['蹦跳','挥手','跳舞','安静待机']) {
+    choose('待机动作',label);
+    await wait(390);
+    assert.equal(await state(),'SLEEP');
+    assert(option('待机动作').submenu.items.some(entry => entry.label===label && entry.checked));
+    const top = await highestPixel();
+    assert(label === '蹦跳' ? top>14 && top<18 : top>18 && top<22,label+' '+top);
+  }
+  console.log('Bubble visibility, idle actions and jump height OK');
+  const anchored = pet.getPosition();
+  for (const [label,key] of [['趴下睡觉','nap'],['抱苹果','apple'],['举起宝物','treasure'],
+    ['转圈圈','spin'],['奔跑','run']]) {
+    choose('待机动作',label);
+    await wait(660);
+    assert.equal(await state(),'SLEEP');
+    assert.equal(await action(),key);
+    assert.deepEqual(pet.getPosition(),anchored,'Disabled walking must preserve the anchor');
+    const top = await highestPixel();
+    assert(key === 'treasure' ? top > 9 && top < 14 : key === 'nap' ? top >= 23 : top > 17,label+' '+top);
+  }
+  console.log('All five new daily actions, including anchored running OK');
+  choose('待机动作','跳舞');
+  await wait(185);
   choices.at(-1).click();
   assert(await signal('request-start',{id:'sample'}));
   await expected('THINKING');
+  choose('待机动作','随机小动作');
+  await balloon(255);
+  assert(await js('junimo.busy'));
+  assert.equal(await action(),'work');
   await js("junimo.dispatch('mouseenter');junimo.dispatch('mouseleave')");
   assert(await signal('request-progress',{id:'sample'}));
   await expected('INPUT');
+  assert.equal(await action(),'work');
   await expected('THINKING');
   assert.equal(await js('document.querySelector("canvas").dataset.color'),'purple');
   assert(await signal('request-success',{id:'sample',smile:true}));
@@ -72,6 +146,7 @@ module.exports = async ({pet, menu, send, openDemo, manifest, pointer}) => {
   await expected('SLEEP');
   choices[0].click();
   console.log('11 states, loop, color cycle and named pipe OK');
+  moveAwayFromCursor();
   const point = (type, x=45, y=125, pressed=false) =>
     pet.webContents.sendInputEvent({type, x, y, button:'left', clickCount:1,
       modifiers: pressed ? ['leftButtonDown'] : []});
@@ -81,6 +156,42 @@ module.exports = async ({pet, menu, send, openDemo, manifest, pointer}) => {
     point('mouseUp');
     await wait(50);
   };
+  const [px,py] = pet.getPosition();
+  pointer({x:px+45,y:py+125});
+  point('mouseMove');
+  await expected('HOVER');
+  await balloon(0);
+  for (const x of [34,46,58,46,34]) {
+    point('mouseMove',x,120);
+    await wait(45);
+  }
+  assert.equal(await action(),'pet');
+  await balloon(255);
+  assert.equal(await js('junimo.busy'),false);
+  await wait(1450);
+  await balloon(0);
+  console.log('Quiet hover and deliberate head strokes OK');
+  await tap();
+  await expected('QUESTION');
+  await tap();
+  await tap();
+  await expected('NOTIFICATION');
+  // A lock without pointerup or pointerleave used to leave both processes
+  // permanently holding a drag. Exercise the same callbacks without locking Windows.
+  const {powerMonitor} = require('electron');
+  await js("junimo.setState('HOVER')");
+  point('mouseDown',45,125,true);
+  await wait(90);
+  assert(inspect().drag);
+  powerMonitor.emit('lock-screen');
+  powerMonitor.emit('suspend');
+  await wait(90);
+  assert(!inspect().drag && !inspect().over && inspect().locked && inspect().suspended);
+  powerMonitor.emit('resume');
+  powerMonitor.emit('unlock-screen');
+  await wait(150);
+  assert(!inspect().drag && !inspect().over && !inspect().locked && !inspect().suspended);
+  point('mouseUp');
   point('mouseMove');
   await expected('HOVER');
   await tap();
@@ -88,6 +199,7 @@ module.exports = async ({pet, menu, send, openDemo, manifest, pointer}) => {
   await tap();
   await tap();
   await expected('NOTIFICATION');
+  console.log('Missing button-up, lock, suspend, resume, unlock and click recovery OK');
   await js("junimo.setState('HOVER')");
   await js(`window.trace=[];for(const type of ['pointerdown','pointermove','pointerup','lostpointercapture']) {
     document.addEventListener(type, e=>trace.push([type,e.clientX,e.clientY,e.screenX,e.screenY,e.buttons]));
@@ -100,8 +212,12 @@ module.exports = async ({pet, menu, send, openDemo, manifest, pointer}) => {
   point('mouseMove', 57, 132, true);
   await wait(80);
   assert(await js("document.querySelector('canvas').classList.contains('drag')"), JSON.stringify(await js('window.trace')));
+  assert.equal(await action(),'carry');
   point('mouseUp', 57,132);
   await wait(350);
+  assert.equal(await action(),'land');
+  await wait(530);
+  assert.notEqual(await action(),'land');
   const [x,y] = pet.getPosition();
   assert(Math.abs(x-left-12)<=1 && Math.abs(y-top-7)<=1, 'Window must follow the drag');
   console.log('Window moved by', x-left, y-top);
@@ -124,22 +240,12 @@ module.exports = async ({pet, menu, send, openDemo, manifest, pointer}) => {
   point('mouseMove',1,1);
   await expected('SLEEP');
   console.log('Pointer enter, single/double click, drag threshold and leave OK');
-  const panel = openDemo();
-  await once(panel.webContents,'did-finish-load');
-  const demo = code => panel.webContents.executeJavaScript(code);
-  await capture(panel,'electron-panel.png');
-  const sizes = await demo('[innerWidth,innerHeight,document.documentElement.scrollWidth,document.documentElement.scrollHeight]');
-  console.log('Demo layout',sizes);
-  assert.equal(sizes[0],sizes[2]);
-  assert.equal(sizes[1],sizes[3]);
-  await demo(`document.querySelector('#message').dispatchEvent(new Event('input'))`);
-  await expected('INPUT');
-  await demo(`document.querySelector('input[value="error"]').click();document.querySelector('form').requestSubmit()`);
+  await require('./check-panel.cjs')({openPanel,cottage,capture,action});
+  assert(await signal('request-start',{id:'failure'}));
   await expected('THINKING');
-  await expected('ERROR',4000);
+  assert(await signal('request-error',{id:'failure'}));
+  await expected('ERROR');
   await expected('SLEEP',2400);
-  panel.close();
-  console.log('Demo input, error and timeout OK');
 
   // Only the smoke profile is writable. Never seed, modify or test against
   // real Codex databases.
@@ -182,4 +288,126 @@ module.exports = async ({pet, menu, send, openDemo, manifest, pointer}) => {
     await expected('SLEEP');
     console.log('Codex status adapter -> rendering, interruption and opt-out OK');
   } finally { history.close(); threads.close(); }
+
+  const walking = () => js("document.querySelector('canvas').dataset.walking === 'true'");
+  async function expectWalking(value, timeout = 1600) {
+    const end = Date.now() + timeout;
+    while (Date.now() < end && await walking() !== value) await wait(35);
+    assert.equal(await walking(), value, JSON.stringify({
+      ...inspect(), state:await state(), trace:await js('window.trace.slice(-6)')
+    }));
+  }
+  async function assertStill(ms) {
+    const position = pet.getPosition();
+    await wait(ms);
+    assert.deepEqual(pet.getPosition(),position);
+    assert.equal(await walking(),false);
+  }
+  moveAwayFromCursor();
+  point('mouseMove',-1500,-1500);
+  const far = {x:-100000,y:-100000};
+  pointer(far);
+  await assertStill(650);
+  // Exercise a real idle deadline with random animation enabled. The pet must
+  // still accept input after sleeping and must start a walk without a leave.
+  if (process.argv.includes('--long-idle')) {
+    const [ix,iy] = pet.getPosition();
+    pointer({x:ix+45,y:iy+125});
+    point('mouseMove');
+    await expected('HOVER');
+    await expected('SLEEP',25000);
+    assert(!inspect().over);
+    pointer(far);
+    rest(4500); // Allow a random action to actually start before the first walk.
+    autoWalk();
+    const deadline=Date.now()+4300;
+    while (await action()==='rest' && Date.now()<deadline) await wait(40);
+    assert.notEqual(await action(),'rest');
+    console.log('Idle action before walking',await action());
+    await expectWalking(true,2700);
+    rest(550);
+    await wait(420);
+    assert.notDeepEqual(pet.getPosition(),[ix,iy]);
+    autoWalk();
+    await expectWalking(false);
+    choose('待机动作','趴下睡觉');
+    await wait(850);
+    assert.equal(await action(),'nap');
+    point('mouseMove',45,145);
+    await expected('HOVER');
+    await tap();
+    await expected('QUESTION');
+    await tap();
+    await tap();
+    await expected('NOTIFICATION');
+    point('mouseMove',-1500,-1500);
+    await js("junimo.setState('SLEEP')");
+    choose('待机动作','随机小动作');
+    await wait(180);
+    console.log('22-second idle timeout, coexistence, nap, single and double click OK');
+  }
+  autoWalk();
+  const fromDash = pet.getPosition();
+  choose('待机动作','奔跑');
+  await expectWalking(true);
+  await wait(400);
+  assert.equal(await action(),'run');
+  assert.notDeepEqual(pet.getPosition(),fromDash);
+  assert(await signal('request-start',{id:'dash'}));
+  await expected('THINKING');
+  await expectWalking(false);
+  assert.equal(await action(),'work');
+  autoWalk();
+  choose('待机动作','随机小动作');
+  assert(await signal('reset'));
+  await expected('SLEEP');
+  moveAwayFromCursor();
+  await assertStill(250);
+  console.log('Desktop dash and interruption by work OK');
+  const before = pet.getPosition();
+  autoWalk();
+  await expectWalking(true);
+  await wait(420);
+  const after = pet.getPosition();
+  assert.notDeepEqual(after,before);
+  assert.equal(await state(),'SLEEP',JSON.stringify(await js('window.trace.slice(-5)')));
+  console.log('Idle walk moved window from',before,'to',after);
+  pointer({x:after[0]-10,y:after[1]+70});
+  await expectWalking(false);
+  await assertStill(700);
+  pointer(far);
+  await expectWalking(true);
+  const walkFrom = pet.getPosition();
+  await expectWalking(false,5200);
+  const walkTo = pet.getPosition();
+  assert.notDeepEqual(walkTo,walkFrom);
+  const edge = screen.getDisplayMatching(pet.getBounds()).workArea;
+  assert(walkTo[0]>=edge.x && walkTo[1]>=edge.y &&
+    walkTo[0]+width<=edge.x+edge.width && walkTo[1]+height<=edge.y+edge.height);
+  await assertStill(220);
+  await expectWalking(true);
+  console.log('Completed a walk, rested and started again',walkFrom,walkTo);
+  assert(await signal('input'));
+  await expected('INPUT');
+  await expectWalking(false);
+  await assertStill(650);
+  assert(await signal('reset'));
+  await expected('SLEEP');
+  await expectWalking(true);
+  assert(await signal('request-start',{id:'walk-test'}));
+  await expected('THINKING');
+  await expectWalking(false);
+  await assertStill(1000);
+  assert(await signal('reset'));
+  await expected('SLEEP');
+  await expectWalking(true);
+  option('暂停动画').click();
+  await expectWalking(false);
+  await assertStill(700);
+  option('暂停动画').click();
+  await expectWalking(true);
+  autoWalk();
+  await expectWalking(false);
+  await assertStill(650);
+  console.log('Approach, input, request, pause and idle walk toggle OK');
 };

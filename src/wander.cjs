@@ -1,0 +1,102 @@
+'use strict';
+
+const runDuration = 1800;
+
+// Coordinates are Electron screen DIP, including negative origins on secondary monitors.
+function planWalk(start, area, random = Math.random, running = false) {
+  const right = area.x + area.width - start.width;
+  const bottom = area.y + area.height - start.height;
+  if (start.x < area.x || start.y < area.y || start.x > right || start.y > bottom) return null;
+
+  // Prefer sideways steps. When near an edge, turn inward instead of walking in place.
+  const speed = running ? Math.max(130, Math.min(220, 100 + start.width * 0.5))
+    : Math.max(42, Math.min(92, start.width * 0.6));
+  const distance = speed * (running ? runDuration / 1000 : 1.9 + 2.1 * random());
+  const slope = random() * 1.5 - 0.75;
+  const horizontal = distance / Math.hypot(1,slope);
+  function offset(at, low, high, delta) {
+    const dest = at + delta;
+    if (dest >= low && dest <= high) return Math.round(delta);
+    const other = at - delta;
+    if (other >= low && other <= high) return Math.round(-delta);
+    return at - low > high - at ? low - at : high - at;
+  }
+  const dx = offset(start.x, area.x, right, random() < 0.5 ? -horizontal : horizontal);
+  const dy = offset(start.y, area.y, bottom, horizontal * slope);
+  const length = Math.hypot(dx,dy);
+  if (length < 24) return null;
+  const duration = running ? runDuration : 250 * Math.max(4, Math.round(4 * length / speed));
+  return { dx, dy, duration, direction: dx < 0 ? -1 : 1 };
+}
+
+function near(rect, cursor) {
+  const gap = 30;
+  return cursor.x >= rect.x - gap && cursor.x < rect.x + rect.width + gap &&
+    cursor.y >= rect.y - gap && cursor.y < rect.y + rect.height + gap;
+}
+
+// Only one timeout exists. While resting, there is no frame loop or cursor polling.
+function createWander({
+  allowed, bounds, workArea, cursor, move, pose, random = Math.random,
+  now = () => performance.now(), schedule = setTimeout, cancel = clearTimeout,
+  rest = () => 10000 + Math.floor(random() * 10001)
+}) {
+  let timer, trip;
+  function stop() {
+    if (timer != null) cancel(timer);
+    timer = undefined;
+    if (trip) {
+      trip = undefined;
+      pose(0);
+    }
+  }
+  function refresh() {
+    stop();
+    if (allowed()) timer = schedule(walk,rest());
+  }
+  function walk() {
+    timer = undefined;
+    if (!begin(false)) refresh();
+  }
+  function begin(running) {
+    if (trip || !allowed()) return false;
+    const from = bounds();
+    if (near(from,cursor())) return false;
+    const plan = planWalk(from,workArea(from),random,running);
+    if (!plan) return false;
+    // A requested run replaces the pending rest only once it can actually start.
+    if (timer != null) cancel(timer);
+    const start = now();
+    trip = { from, plan, start, last:start, x:from.x, y:from.y };
+    pose(plan.direction * (running ? 2 : 1));
+    timer = schedule(frame,32);
+    return true;
+  }
+  function frame() {
+    timer = undefined;
+    if (!trip || !allowed()) return stop();
+    const t = now();
+    // A suspended or stalled app should never jump across the desktop on resume.
+    if (t - trip.last > 400) return refresh();
+    trip.last = t;
+    const {from, plan, start} = trip;
+    const p = Math.min(1, (t - start) / plan.duration);
+    // Short acceleration/deceleration with constant speed between the two.
+    const ramp = 0.12;
+    const eased = (p < ramp ? p*p/(2*ramp)
+      : p > 1-ramp ? 1-ramp-(1-p)**2/(2*ramp) : p-ramp/2) / (1-ramp);
+    const x = from.x + Math.round(plan.dx * eased);
+    const y = from.y + Math.round(plan.dy * eased);
+    if (near({...from,x,y},cursor())) return refresh();
+    if (x !== trip.x || y !== trip.y) {
+      trip.x = x;
+      trip.y = y;
+      move(x,y);
+    }
+    if (p >= 1) return refresh();
+    timer = schedule(frame,Math.min(32, plan.duration - (t - start)));
+  }
+  return { refresh, stop, run: () => begin(true), get walking() { return !!trip; } };
+}
+
+module.exports = { createWander, planWalk };
