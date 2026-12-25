@@ -27,18 +27,38 @@ function tint(key) {
 function animate(result) {
   painter.reply(result.action,images.get(result.file),result.file==='01_heart.png');
 }
+// Only the symbol is reused from the 16 × 16 source bubble. Its original
+// downward tail and outline stay on the desktop, outside the chat thread.
+const symbols={
+  '01_heart.png':[4,3,9,9], '02_drop.png':[5,3,5,7], '03_question.png':[5,2,6,8],
+  '04_smile.png':[3,3,9,6], '05_dots.png':[2,5,11,3], '06_music.png':[5,2,7,8],
+  '07_confused.png':[3,3,10,7], '08_exclaim.png':[6,2,3,8], '09_sleep.png':[4,2,8,8]
+};
 function sticker(result) {
   const el=node('button',null,'sticker');
   el.title='再看一次';
+  const label=config.images.find(img=>img.file===result.file).label;
+  el.setAttribute('aria-label','祝尼魔 · '+label+'，点击重播');
   const pet=node('img',null,'face');
   pet.src='../assets/colors/'+color+'.png';
-  pet.alt='祝尼魔';
-  const clip=node('span');
-  const bubble=node('img',null,'emotion');
-  bubble.alt=config.images.find(img=>img.file===result.file).label;
-  bubble.src=images.get(result.file).src;
-  clip.append(bubble);
-  el.append(pet,clip);
+  pet.alt='';
+  const bubble=node('span',null,'speech');
+  const icon=node('canvas',null,'emotion');
+  const [x,y,w,h]=symbols[result.file];
+  icon.width=w*3;
+  icon.height=h*3;
+  const ctx=icon.getContext('2d');
+  ctx.imageSmoothingEnabled=false;
+  const image=images.get(result.file);
+  if (result.file==='01_heart.png') {
+    // The lower corners of the heart crop overlap the original bubble.
+    // Reuse the isolated heart layer used by the desktop bounce animation.
+    ctx.drawImage(prepareSprite(image,true).heart,0,0,icon.width,icon.height);
+  } else {
+    ctx.drawImage(image,144+x*14,24+y*14,w*14,h*14,0,0,icon.width,icon.height);
+  }
+  bubble.append(icon);
+  el.append(pet,bubble);
   el.onclick=()=>animate(result);
   return el;
 }
@@ -221,7 +241,7 @@ async function start() {
   $('#memos-tab').onclick=()=>page('memos');
   wireChat();
   wireMemos();
-  page(config.page);
+  page(await request('ready'));
   await refresh();
   document.body.dataset.ready='true';
 }

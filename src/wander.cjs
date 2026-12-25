@@ -1,6 +1,6 @@
 'use strict';
 
-const runDuration = 1800;
+const { run:runDuration } = require('./gestures.js').durations;
 
 // Coordinates are Electron screen DIP, including negative origins on secondary monitors.
 function planWalk(start, area, random = Math.random, running = false) {
@@ -9,10 +9,11 @@ function planWalk(start, area, random = Math.random, running = false) {
   if (start.x < area.x || start.y < area.y || start.x > right || start.y > bottom) return null;
 
   // Prefer sideways steps. When near an edge, turn inward instead of walking in place.
-  const speed = running ? Math.max(130, Math.min(220, 100 + start.width * 0.5))
-    : Math.max(42, Math.min(92, start.width * 0.6));
-  const distance = speed * (running ? runDuration / 1000 : 1.9 + 2.1 * random());
-  const slope = random() * 1.5 - 0.75;
+  const speed = Math.max(42, Math.min(92, start.width * 0.6));
+  // A short mostly horizontal dash follows the side-facing run animation.
+  const distance = running ? Math.min(180, 24 + start.width * 1.1)
+    : speed * (1.9 + 2.1 * random());
+  const slope = (random() - 0.5) * (running ? 0.5 : 1.5);
   const horizontal = distance / Math.hypot(1,slope);
   function offset(at, low, high, delta) {
     const dest = at + delta;
@@ -37,7 +38,7 @@ function near(rect, cursor) {
 
 // Only one timeout exists. While resting, there is no frame loop or cursor polling.
 function createWander({
-  allowed, bounds, workArea, cursor, move, pose, random = Math.random,
+  allowed, canRun = allowed, bounds, workArea, cursor, move, pose, random = Math.random,
   now = () => performance.now(), schedule = setTimeout, cancel = clearTimeout,
   rest = () => 10000 + Math.floor(random() * 10001)
 }) {
@@ -56,10 +57,14 @@ function createWander({
   }
   function walk() {
     timer = undefined;
-    if (!begin(false)) refresh();
+    if (!begin()) refresh();
   }
-  function begin(running) {
-    if (trip || !allowed()) return false;
+  function begin(source) {
+    // A deliberate run may be requested when automatic wandering is off.
+    // Keep checking its own permission for the whole trip, including frame 1.
+    const running = source !== undefined;
+    const permitted = running ? () => canRun(source) : allowed;
+    if (trip || !permitted()) return false;
     const from = bounds();
     if (near(from,cursor())) return false;
     const plan = planWalk(from,workArea(from),random,running);
@@ -67,14 +72,14 @@ function createWander({
     // A requested run replaces the pending rest only once it can actually start.
     if (timer != null) cancel(timer);
     const start = now();
-    trip = { from, plan, start, last:start, x:from.x, y:from.y };
+    trip = { from, plan, permitted, start, last:start, x:from.x, y:from.y };
     pose(plan.direction * (running ? 2 : 1));
     timer = schedule(frame,32);
     return true;
   }
   function frame() {
     timer = undefined;
-    if (!trip || !allowed()) return stop();
+    if (!trip || !trip.permitted()) return stop();
     const t = now();
     // A suspended or stalled app should never jump across the desktop on resume.
     if (t - trip.last > 400) return refresh();
@@ -96,7 +101,11 @@ function createWander({
     if (p >= 1) return refresh();
     timer = schedule(frame,Math.min(32, plan.duration - (t - start)));
   }
-  return { refresh, stop, run: () => begin(true), get walking() { return !!trip; } };
+  return {
+    refresh, stop, run: (source = 'auto') => begin(source),
+    get walking() { return !!trip; },
+    get direction() { return trip?.plan.direction ?? 0; }
+  };
 }
 
 module.exports = { createWander, planWalk };

@@ -12,5 +12,5 @@ contextBridge.exposeInMainWorld('desktop', {
   tint: key => ipcRenderer.send('pet:tint', key),
   menu: () => ipcRenderer.send('pet:menu'),
   panel: page => ipcRenderer.send('pet:panel',page),
-  drag: phase => ipcRenderer.send('pet:drag', phase),
+  drag: (phase,offset) => ipcRenderer.send('pet:drag', phase,offset),
 });

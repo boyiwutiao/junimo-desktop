@@ -33,7 +33,8 @@ function setup(sample = 0.5) {
     get pending() { return !!timer; }
   };
   r.walker = createWander({
-    allowed:()=>r.enabled, bounds:()=>r.rect, workArea:()=>area,
+    allowed:()=>r.enabled, canRun:source=>r.canRun?.(source) ?? r.enabled,
+    bounds:()=>r.rect, workArea:()=>area,
     cursor:()=>r.cursor, random:()=>sample, now:()=>now,
     schedule(callback, ms) {
       assert.ok(!timer && ms > 0);
@@ -168,7 +169,7 @@ test('a requested run lasts 1800 ms, resets rest and cannot interrupt another tr
   assert.ok(r.walker.walking);
   assert.deepEqual(r.poses,[2]);
   r.tick(900);
-  assert.ok(r.rect.x > from.x + 100);
+  assert.ok(r.rect.x > from.x + 50);
   assert.equal(r.walker.run(),false);
   r.tick(899);
   assert.ok(r.walker.walking);
@@ -189,7 +190,7 @@ test('a requested run lasts 1800 ms, resets rest and cannot interrupt another tr
 });
 
 test('runs scale with pet size and turn inward at screen edges', () => {
-  for (const [unit,speed] of [[3,130],[defaultUnit,146.5],[7,170],[10,200],[14,220]]) {
+  for (const [unit,expected] of [[3,90],[defaultUnit,126],[7,178],[10,180],[14,180]]) {
     const {width,height} = size(unit);
     for (const side of [-1,1]) {
       const r = setup(side < 0 ? 0.999999 : 0);
@@ -200,9 +201,41 @@ test('runs scale with pet size and turn inward at screen edges', () => {
       r.tick(1800);
       assert.deepEqual(r.poses,[side*2,0]);
       const distance = Math.hypot(r.rect.x-x,r.rect.y-y);
-      assert.ok(Math.abs(distance - speed*1.8) < 1);
+      assert.ok(Math.abs(distance - expected) < 1);
+      assert.ok(Math.abs(r.rect.y-y) <= 0.25 * Math.abs(r.rect.x-x) + 1);
     }
   }
+});
+
+test('manual and chat runs move a short distance even with idle wandering off', () => {
+  for (const source of ['run','chat']) {
+    const r = setup(0.1);
+    r.enabled = false;
+    r.walker.refresh();
+    r.canRun = trigger => trigger === source;
+    const start = r.rect;
+    assert.equal(r.walker.run('auto'),false);
+    assert.equal(r.walker.run(source),true);
+    assert.equal(r.walker.direction,-1);
+    r.tick(1800);
+    const distance = Math.hypot(r.rect.x-start.x, r.rect.y-start.y);
+    assert.ok(distance>90 && distance<180);
+    assert.deepEqual(r.poses,[-2,0]);
+    assert.equal(r.walker.direction,0);
+    assert.equal(r.pending,false);
+  }
+});
+
+test('drag, menu or pause can revoke a chat run independently of automatic walking', () => {
+  const r = setup();
+  r.canRun = trigger=>trigger==='chat';
+  assert.ok(r.walker.run('chat'));
+  r.tick(300);
+  const at = r.rect;
+  r.canRun = ()=>false;
+  r.tick(500);
+  assert.equal(r.walker.walking,false);
+  assert.deepEqual(r.rect,at);
 });
 
 test('denied runs leave the original walk deadline in place', () => {

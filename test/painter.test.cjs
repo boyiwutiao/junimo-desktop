@@ -48,8 +48,13 @@ function rig(unit = 7, dpr = 1, config = {motion:'still', bubbles:'always'}) {
     addEventListener(name, fn) { this[name] = fn; },
     removeEventListener(name) { delete this[name]; }
   };
+  const poses = [];
+  const gestures = require('../src/gestures.js');
   const window = {
-    JunimoGestures: require('../src/gestures.js'),
+    JunimoGestures: {...gestures, rasterPose(source,pose) {
+      poses.push(pose);
+      return gestures.rasterPose(source,pose);
+    }},
     devicePixelRatio: dpr,
     addEventListener: (_, fn) => { resize = fn; },
     removeEventListener: () => { resize = null; }
@@ -61,7 +66,7 @@ function rig(unit = 7, dpr = 1, config = {motion:'still', bubbles:'always'}) {
   });
   const painter = new window.PetPainter(canvas, null, config);
   return {
-    painter, calls, canvas, ctx, bodyWrites,
+    painter, calls, canvas, ctx, bodyWrites, poses,
     set(state) { painter.setSprite(state, states[state], states[state].animation); },
     tick(time) { now = time; timer?.(); },
     active: () => !!timer, listening: () => !!resize
@@ -101,6 +106,19 @@ test('a local expression can briefly overlay a busy pet and expires even if paus
   r.tick(2400);
   assert(!r.active());
   assert(!r.calls.some(c=>c[2]===16));
+});
+
+test('a chat run faces its desktop destination across task phase changes', () => {
+  const r=rig();
+  r.set('THINKING');
+  r.painter.reply('run',states.HOVER,false,-1);
+  assert.equal(r.poses.at(-1).model,'run');
+  assert.equal(r.poses.at(-1).facing,-1);
+  r.set('INPUT');
+  r.tick(250);
+  assert.equal(r.poses.at(-1).facing,-1);
+  r.painter.reply('run',states.HOVER,false,1);
+  assert.equal(r.poses.at(-1).facing,1);
 });
 
 test('a paused transparent canvas repaints after restore without restarting animation', () => {

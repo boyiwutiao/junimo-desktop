@@ -10,6 +10,7 @@ const palettes = require('../assets/palettes.json');
 const { defaultUnit, size, sizes, place, anchor } = require('./placement.cjs');
 const makeMenu = require('./menu.cjs');
 const smoke = process.argv.includes('--smoke-test');
+const checkShortcuts = smoke && process.argv.includes('--check-shortcuts');
 // Keep transparent frames off the Windows GPU compositing path. The pet's
 // small 2D canvas and hard pixel edges don't need hardware acceleration.
 const nativeAlpha = process.platform === 'win32';
@@ -84,10 +85,12 @@ function moveToCurrentDisplay() {
 }
 let testPointer, testRest = 550;
 const dragPoint = () => smoke && testPointer ? testPointer : screen.getCursorScreenPoint();
+const freeToMove = () => ready && !prefs.paused && !quitting && !drag && !locked &&
+  !suspended && !menuOpen && !pet.isDestroyed() && pet.isVisible();
 const stroll = createWander({
-  allowed: () => ready && idle && prefs.wander && !prefs.paused && !quitting &&
-    !drag && !locked && !suspended && !menuOpen &&
-    !codex.state.busy && !pet.isDestroyed() && pet.isVisible(),
+  allowed: () => freeToMove() && idle && prefs.wander && !codex.state.busy,
+  canRun: source => freeToMove() && (source==='chat' ||
+    (idle && !codex.state.busy && (source==='run' || prefs.wander))),
   bounds: () => pet.getBounds(),
   workArea: rect => screen.getDisplayMatching(rect).workArea,
   cursor: dragPoint,
@@ -99,13 +102,18 @@ const stroll = createWander({
   // Shorten only the resting interval in the isolated test profile.
   rest: smoke ? () => testRest : undefined
 });
-function dragWindow(phase) {
-  if (phase === 'start' && !prefs.through) {
-    drag = { point: dragPoint(), bounds: pet.getBounds() };
+function dragWindow(phase, offset) {
+  if (phase === 'start' && !prefs.through && !locked && !suspended && !menuOpen) {
     stroll.stop();
+    const {width,height} = pet.getBounds();
+    if (!Number.isFinite(offset?.x) || !Number.isFinite(offset?.y) ||
+        offset.x<0 || offset.x>=width || offset.y<0 || offset.y>=height) return;
+    // The cursor can already be outside a tiny sprite when this IPC arrives.
+    // Anchor to the original grab pixel, not a later screen cursor sample.
+    drag = { x:Math.round(offset.x), y:Math.round(offset.y) };
   } else if (drag && phase === 'move') {
     const point = dragPoint();
-    pet.setPosition(drag.bounds.x + point.x - drag.point.x, drag.bounds.y + point.y - drag.point.y);
+    pet.setPosition(point.x-drag.x, point.y-drag.y);
   } else if (drag && phase === 'end') {
     drag = null;
     moveToCurrentDisplay();
@@ -140,17 +148,19 @@ function syncActivity() {
   else cottage.check();
 }
 function watchHover(value) {
+  if (over === value) return;
   clearInterval(hoverTimer);
   over = value;
   syncMouse();
-  stroll.refresh();
+  // A delayed leave from opening the chat must not cut a requested run short.
+  if (over || !stroll.walking) stroll.refresh();
   if (over) hoverTimer = setInterval(() => {
     if (drag || quitting || pet.isDestroyed()) return;
     const {x,y,width,height} = pet.getBounds();
     const pt = dragPoint();
     if (pt.x<x || pt.x>=x+width || pt.y<y || pt.y>=y+height) {
       releaseInput();
-      stroll.refresh();
+      if (!stroll.walking) stroll.refresh();
     }
   },900);
 }
@@ -216,12 +226,34 @@ function menu() {
   }});
 }
 function openMenu(fromTray) {
+  if (menuOpen || quitting) return;
   menuOpen = true;
   stroll.stop();
+  releaseInput();
   const popup = menu();
-  popup.once('menu-will-close', () => { menuOpen = false; stroll.refresh(); });
+  let done = false;
+  function dismiss() {
+    if (!done && !pet.isDestroyed()) popup.closePopup(pet);
+  }
+  function closed() {
+    if (done) return;
+    done = true;
+    pet.removeListener('blur', dismiss);
+    menuOpen = false;
+    if (!quitting && !pet.isDestroyed()) {
+      releaseInput();
+      stroll.refresh();
+    }
+  }
+  popup.once('menu-will-close',closed);
   if (fromTray) tray.popUpContextMenu(popup);
-  else popup.popup({ window:pet });
+  else {
+    // Windows dismisses an owned menu on outside clicks only when its owner
+    // can receive focus. This does not change the user's always-on-top choice.
+    pet.focus();
+    pet.once('blur',dismiss);
+    popup.popup({window:pet,callback:closed});
+  }
 }
 function fail(err) {
   const msg = String(err?.stack || err);
@@ -238,18 +270,19 @@ function setup() {
   pet = new BrowserWindow({
     ...initial, show:false, useContentSize:true, frame:false, transparent:true,
     backgroundColor:'#00000000', alwaysOnTop:prefs.onTop, hasShadow:false,
-    skipTaskbar:true, focusable:false, resizable:false, maximizable:false,
+    skipTaskbar:true, focusable:true, resizable:false, maximizable:false,
     minimizable:false, fullscreenable:false, thickFrame:false, icon,
     webPreferences:runtime('preload.cjs')
   });
   secure(pet);
   pet.removeMenu();
   cottage = require('./companion.cjs').createCompanion({
-    pet, icon, runtime, secure, smoke, tint:()=>currentTint,
+    pet, icon, runtime, secure, smoke, showPanel:!smoke || checkShortcuts, tint:()=>currentTint,
     available:()=>ready && !locked && !suspended && !quitting,
     respond(result) {
       stroll.refresh();
-      send({type:'reply', ...result});
+      const direction = result.action==='run' && stroll.run('chat') ? stroll.direction : 0;
+      send({type:'reply', ...result, direction});
     }
   });
   pet.on('show',syncActivity);
@@ -290,12 +323,18 @@ function setup() {
     if (tray && !tray.isDestroyed()) tray.setImage(nativeImage.createFromPath(colorIcon(key)));
     cottage.tint(key);
   });
-  ipcMain.on('pet:idle', (e, value) => { if (isPet(e)) { idle = !!value; stroll.refresh(); } });
-  ipcMain.on('pet:run', e => { if (isPet(e) && ['auto','run'].includes(prefs.motion)) stroll.run(); });
+  ipcMain.on('pet:idle', (e, value) => { if (isPet(e) && idle !== !!value) { idle = !!value; stroll.refresh(); } });
+  ipcMain.on('pet:run', e => { if (isPet(e) && ['auto','run'].includes(prefs.motion)) stroll.run(prefs.motion); });
   ipcMain.on('pet:over', (e, value) => { if (isPet(e)) watchHover(!!value); });
-  ipcMain.on('pet:drag', (e, phase) => { if (isPet(e)) dragWindow(phase); });
+  ipcMain.on('pet:drag', (e, phase, offset) => { if (isPet(e)) dragWindow(phase,offset); });
   ipcMain.on('pet:menu', e => { if (isPet(e)) openMenu(false); });
-  ipcMain.on('pet:panel', (e, page) => { if (isPet(e)) openPanel(page); });
+  const shortcuts = require('./shortcuts.cjs')({
+    pet, windows:nativeAlpha,
+    enabled:()=>ready && !quitting && !locked && !suspended && !prefs.through && pet.isVisible(),
+    cancelGesture:()=>{ releaseInput(); stroll.refresh(); },
+    openPanel
+  });
+  ipcMain.on('pet:panel', (e, page) => { if (isPet(e)) shortcuts.open(page); });
   ipcMain.once('pet:ready', e => {
     if (!isPet(e)) return;
     ready = true;

@@ -142,11 +142,12 @@ class PetPainter {
   }
 
   // A local expression is temporary. The underlying request, if any, keeps its own clock.
-  reply(action, image, heart = false) {
+  reply(action, image, heart = false, direction = 0) {
     if (this.#destroyed || !image || !Object.hasOwn(gestures.durations,action) ||
         this.#reaction?.type === 'carry') return;
     if (!this.#cache.has(image)) this.#cache.set(image,prepareSprite(image,heart));
-    this.#reaction = {type:action, start:performance.now(), sticker:this.#cache.get(image), heartBeat:heart};
+    this.#reaction = {type:action, start:performance.now(), sticker:this.#cache.get(image), heartBeat:heart,
+      direction:Math.sign(direction)};
     this.#lastFrame = null;
     this.#draw();
   }
@@ -241,9 +242,14 @@ class PetPainter {
   #pose(now,elapsed,bubble) {
     if (this.#paused) return null;
     if (this.#reaction) {
-      const {type,start} = this.#reaction;
+      const {type,start,direction} = this.#reaction;
       const age = now-start;
-      return gestures.poseAt(type,type === 'carry' ? age%gestures.durations.carry : age);
+      const pose = gestures.poseAt(type,type === 'carry' ? age%gestures.durations.carry : age);
+      // During a reply the sticker overrides the idle walking layer. Keep the
+      // runner facing the destination even if an underlying task changes state.
+      if (type==='run' && direction) pose.facing = direction;
+      if (type==='run' && !this.#onRun && age>=gestures.durations.run/2) pose.facing=-1;
+      return pose;
     }
     if (Math.abs(this.#walking) === 2) {
       const p = gestures.poseAt('run',(now-this.#walkStart)%gestures.durations.run);

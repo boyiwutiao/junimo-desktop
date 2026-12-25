@@ -7,7 +7,7 @@ const {replyTo} = require('./replies.cjs');
 const palettes = require('../assets/palettes.json');
 const manifest = require('../assets/junimo/manifest.json');
 
-function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke}) {
+function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke,showPanel = !smoke}) {
   const memos = createMemos(app.getPath('userData'));
   let panel, notice, page = 'chat', timer, dismissTimer, closed = false, pending = [];
   const active = win => win && !win.isDestroyed();
@@ -41,17 +41,28 @@ function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke})
     });
     return win;
   }
+  function present(win) {
+    if (!showPanel || closed || !active(win) || win!==panel) return;
+    if (win.isMinimized()) win.restore();
+    // Windows may apply SW_HIDE to the first ShowWindow even though Electron
+    // emits "show" and "focus". Check the actual visibility before focusing.
+    win.show();
+    if (!win.isVisible()) win.show();
+    win.moveTop();
+    win.focus();
+    win.webContents.focus();
+  }
   function open(next='chat') {
     page = next==='memos' ? 'memos' : 'chat';
     if (active(panel)) {
       send(panel,'page',page);
-      if (!smoke) { if (panel.isMinimized()) panel.restore(); panel.show(); panel.focus(); }
+      present(panel);
       return panel;
     }
-    panel = create(false);
-    panel.once('ready-to-show', () => { if (active(panel) && !smoke) panel.show(); });
-    panel.once('closed', () => { panel = null; });
-    return panel;
+    const win = panel = create(false);
+    win.once('ready-to-show', () => present(win));
+    win.once('closed', () => { if (panel===win) panel = null; });
+    return win;
   }
   function dismiss() {
     clearTimeout(dismissTimer);
@@ -121,7 +132,11 @@ function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke})
         return;
       }
       switch (type) {
-        case 'init': return {page, tint:tint(), palettes, images:manifest.images};
+        case 'init': return {tint:tint(), palettes, images:manifest.images};
+        case 'ready':
+          // A second shortcut can change the requested tab during image decoding.
+          if (!panel.isVisible() && !panel.isMinimized()) present(panel);
+          return page;
         case 'say': {
           const result = replyTo(data);
           respond(result);

@@ -71,6 +71,12 @@ async function start() {
     machine.dispatch(hit ? 'mouseenter' : 'mouseleave');
   }
   const target = e => !through && painter.hitTest(e.clientX, e.clientY);
+  function shortcut(e) {
+    if (!e.shiftKey && !e.ctrlKey) return false;
+    cancelClick();
+    host.panel(e.ctrlKey ? 'memos' : 'chat');
+    return true;
+  }
   function finish(cancel = false) {
     if (!press) return;
     const { pointerId, moved } = press;
@@ -89,8 +95,8 @@ async function start() {
     aim(false);
     lastActivity = 0;
   }
-  function reply(action,file) {
-    painter.reply(action,images.get(file),file === manifest.states.SUCCESS_HEART.file);
+  function reply(action,file,direction=0) {
+    painter.reply(action,images.get(file),file === manifest.states.SUCCESS_HEART.file,direction);
   }
   function respondToClick(double) {
     if (machine.state === 'ERROR') return;
@@ -110,16 +116,16 @@ async function start() {
     if (e.button !== 0 || !e.isPrimary || through) return;
     // A fresh primary press supersedes a button-up lost during a lock/suspend.
     if (press) finish(true);
-    if (!target(e) && !(nativeAlpha && over && e.isTrusted)) return;
-    if (e.shiftKey || e.ctrlKey) {
-      cancelClick();
-      host.panel(e.ctrlKey ? 'memos' : 'chat');
-      return;
-    }
+    // Windows has already hit-tested the shaped window. The sprite can move
+    // by one pixel before the renderer gets the press, even without a hover.
+    const nativeHit = nativeAlpha && e.isTrusted;
+    const hit = target(e);
+    if ((hit || nativeHit) && shortcut(e)) return;
+    if (!hit && !nativeHit) return;
     aim(true);
     try { canvas.setPointerCapture(e.pointerId); } catch { /* Accept local events even if capture is unavailable. */ }
     press = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
-    host.drag('start');
+    host.drag('start',{x:e.clientX,y:e.clientY});
   });
   canvas.addEventListener('pointermove', e => {
     if (press) {
@@ -153,9 +159,13 @@ async function start() {
     if (!press || e.pointerId !== press.pointerId || e.button !== 0) return;
     // Only the down position has to hit the sprite. A blink, jump or new
     // bubble can move that pixel before the same pointer comes back up.
-    const click = !through && !press.moved && Math.hypot(e.clientX-press.x,e.clientY-press.y)<4;
+    const displaced = Math.hypot(e.clientX-press.x,e.clientY-press.y)>=4;
+    const click = !through && !press.moved && !displaced;
+    // A fast flick can be coalesced to just down/up on a small window.
+    if (!through && displaced) host.drag('move');
     finish();
-    if (!click || machine.state === 'ERROR') return;
+    // Also accept a modifier pressed between mouse-down and mouse-up.
+    if (!click || shortcut(e) || machine.state === 'ERROR') return;
     if (clickTimer !== null && clickTimer !== undefined) {
       cancelClick();
       respondToClick(true);
@@ -171,7 +181,10 @@ async function start() {
   window.addEventListener('blur', releaseInput);
   canvas.addEventListener('contextmenu', e => {
     e.preventDefault();
-    if (target(e)) { cancelClick(); finish(); host.menu(); }
+    if (!through && (target(e) || (nativeAlpha && e.isTrusted))) {
+      releaseInput();
+      host.menu();
+    }
   });
 
   function dispatch(name, detail) {
@@ -190,7 +203,7 @@ async function start() {
   host.action(message => {
     switch (message.type) {
       case 'set': setState(message.state); break;
-      case 'reply': reply(message.action,message.file); break;
+      case 'reply': reply(message.action,message.file,message.direction); break;
       case 'hidden': painter.setHidden(message.value); break;
       case 'repaint': painter.repaint(); break;
       case 'event': dispatch(message.name, message.detail); break;

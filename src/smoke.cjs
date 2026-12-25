@@ -45,6 +45,96 @@ module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer,
   moveAwayFromCursor();
   pet.showInactive();
   await wait(150);
+  if (process.argv.includes('--check-shortcuts')) {
+    // Exercise the actual renderer/IPC route. Direct openPanel() calls would
+    // miss a dropped modifier, a hidden native window or a misplaced focus.
+    const until = async (condition, label) => {
+      const end = Date.now()+5000;
+      while (!await condition()) {
+        if (Date.now()>end) throw Error('Timed out: '+label);
+        await wait(40);
+      }
+    };
+    const tab = async id => {
+      await until(()=>cottage.panel?.isVisible() && !cottage.panel.isMinimized() &&
+        !cottage.panel.webContents.isLoadingMainFrame() &&
+        cottage.panel.webContents.executeJavaScript(`document.body?.dataset.ready==='true' &&
+          !document.getElementById('${id}').hidden`),id+' visible');
+      assert(!inspect().drag);
+    };
+    const tap = async (key,late=false) => {
+      const {x,y,width,height}=pet.getBounds();
+      const point={x:Math.floor(width/2),y:Math.floor(height*0.74)};
+      pointer({x:x+point.x,y:y+point.y});
+      for(const type of ['mouseMove','mouseDown','mouseUp']) {
+        const modifiers=late && type!=='mouseUp' ? [] : [key];
+        if (type==='mouseDown') modifiers.push('leftButtonDown');
+        pet.webContents.sendInputEvent({type,...point,button:'left',clickCount:1,modifiers});
+        await wait(45);
+      }
+    };
+    option('窗口置顶').click();
+    option('桌宠大小').submenu.items[0].click();
+    send({type:'event',name:'request-start'});
+    await wait(220);
+    await tap('shift');
+    await tab('chat');
+    const panel=cottage.panel;
+    const inside=code=>panel.webContents.executeJavaScript(code);
+    await until(()=>inside("document.hasFocus() && document.activeElement.id==='message'"),'chat focus');
+    await panel.webContents.insertText('抱苹果');
+    for (const type of ['keyDown','keyUp']) panel.webContents.sendInputEvent({type,keyCode:'Enter'});
+    await until(()=>inside("document.querySelectorAll('.sticker').length===1"),'sticker reply');
+    assert(await js('junimo.busy'));
+    panel.minimize();
+    await until(()=>panel.isMinimized(),'minimized');
+    await tap('control');
+    await tab('memos');
+    await tap('shift',true);
+    await tab('chat');
+    assert.equal(cottage.panel,panel);
+    assert.equal(await inside("document.querySelectorAll('.sticker').length"),1);
+    assert(await inside("document.querySelector('.speech').offsetWidth > document.querySelector('.speech').offsetHeight"));
+    pointer({x:-5000,y:-5000});
+    const start=pet.getPosition();
+    await inside("window.cottage.request('say','跑起来')");
+    await until(()=>inspect().walking,'chat dash');
+    await wait(700);
+    assert.notDeepEqual(pet.getPosition(),start);
+    await until(()=>!inspect().walking,'end of short run');
+    const end=pet.getPosition();
+    const distance=Math.hypot(end[0]-start[0],end[1]-start[1]);
+    assert(distance>=87 && distance<=93,'Mini dash '+distance);
+    console.log('Chat dash moved',distance.toFixed(1),'DIP with automatic wandering off');
+    panel.destroy();
+    option('和祝尼魔说话…').click();
+    await tab('chat');
+    const other = cottage.panel;
+    assert(pet.isFocusable());
+    // Hand focus to another window without selecting a menu command.
+    await js("window.desktop.menu()");
+    await until(()=>inspect().menuOpen,'pet menu opened');
+    await wait(160);
+    other.focus();
+    await until(()=>!inspect().menuOpen,'menu dismissed by focus loss');
+    assert(!inspect().drag);
+    const [sx,sy]=pet.getPosition();
+    const dx=sx>180 ? -120 : 120;
+    pointer({x:sx+30,y:sy+82});
+    const mouse=(type,x,pressed)=>pet.webContents.sendInputEvent({type,x,y:82,
+      button:'left',clickCount:1,modifiers:pressed?['leftButtonDown']:[]});
+    mouse('mouseDown',30,true);
+    await until(()=>inspect().drag,'drag after dismiss');
+    pointer({x:sx+30+dx,y:sy+82});
+    mouse('mouseMove',30+dx,true);
+    await wait(90);
+    mouse('mouseUp',30,false);
+    await until(()=>!inspect().drag,'released drag');
+    assert(Math.abs(pet.getPosition()[0]-sx-dx)<=1,'drag across the mini window boundary');
+    console.log('Menu focus loss and cross-boundary mini drag OK');
+    console.log('Shift click, input, reply, minimized Ctrl click, late Shift, menu and Codex work OK');
+    return;
+  }
   const dims = await js('[innerWidth,innerHeight]');
   console.log('BrowserWindow size', dims);
   assert(Math.abs(dims[0] - 93) <= 1 && Math.abs(dims[1] - 173) <= 1);
@@ -120,13 +210,15 @@ module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer,
     await wait(660);
     assert.equal(await state(),'SLEEP');
     assert.equal(await action(),key);
-    assert.deepEqual(pet.getPosition(),anchored,'Disabled walking must preserve the anchor');
+    if (key==='run') assert.notDeepEqual(pet.getPosition(),anchored,'A requested run should cover some ground');
+    else assert.deepEqual(pet.getPosition(),anchored,'Disabled walking must preserve the anchor');
     const top = await highestPixel();
     assert(key === 'treasure' ? top > 9 && top < 14 : key === 'nap' ? top >= 23 : top > 17,label+' '+top);
   }
-  console.log('All five new daily actions, including anchored running OK');
+  console.log('All five new daily actions, including a moving run OK');
   choose('待机动作','跳舞');
   await wait(185);
+  pet.setPosition(...anchored);
   choices.at(-1).click();
   assert(await signal('request-start',{id:'sample'}));
   await expected('THINKING');
