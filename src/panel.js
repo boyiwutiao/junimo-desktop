@@ -6,7 +6,7 @@ const node = (tag,text,cls) => {
   if (cls) el.className=cls;
   return el;
 };
-let config, painter, color, editing, sending=false, completed=false, revision=0, errorTimer;
+let config, painter, editing, sending=false, completed=false, revision=0, errorTimer;
 const images=new Map();
 async function request(type,data) {
   const result = await window.cottage.request(type,data);
@@ -21,7 +21,6 @@ function report(err) {
 }
 function tint(key) {
   if (!config?.palettes[key]) return;
-  color=key;
   painter.setPalette(config.palettes[key]);
 }
 function animate(result) {
@@ -39,9 +38,8 @@ function sticker(result) {
   el.title='再看一次';
   const label=config.images.find(img=>img.file===result.file).label;
   el.setAttribute('aria-label','祝尼魔 · '+label+'，点击重播');
-  const pet=node('img',null,'face');
-  pet.src='../assets/colors/'+color+'.png';
-  pet.alt='';
+  const pet=node('canvas',null,'face');
+  painter.drawAvatar(pet);
   const bubble=node('span',null,'speech');
   const icon=node('canvas',null,'emotion');
   const [x,y,w,h]=symbols[result.file];
@@ -160,9 +158,8 @@ async function refresh() {
     list.replaceChildren(...items.map(memoRow));
     if (!items.length) {
       const empty=node('div',null,'no-notes');
-      const image=node('img');
-      image.src='../assets/colors/'+color+'.png';
-      image.alt='';
+      const image=node('canvas');
+      painter.drawAvatar(image);
       empty.append(image,node('h2',completed?'还没有完成的事项':'还没有待办'),
         node('p',completed?'勾选完成后，备忘录会移到这里。':'点「新建」记一件事，也可以定个提醒。'));
       list.append(empty);

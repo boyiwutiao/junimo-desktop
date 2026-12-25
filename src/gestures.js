@@ -101,10 +101,11 @@ const JunimoGestures = (() => {
   }
 
   // Coordinates relative to the left shoulder. The right arm mirrors this set.
+  const lowered = [[0,7],[-1,8],[-2,8],[-2,9]];
   const arms = {
-    rest: [[0,7],[-1,8],[-1,9],[0,10]],
+    rest: lowered,
     hip:  [[0,7],[-1,8],[0,9]],
-    low:  [[0,7],[-1,8],[-2,8],[-2,9]],
+    low:  lowered,
     out:  [[0,6],[-1,6],[-2,5],[-2,4]],
     high: [[0,5],[-1,4],[-2,3],[-2,2],[-1,1]],
     up:   [[0,5],[-1,4],[-1,3],[-1,2],[-1,1]],

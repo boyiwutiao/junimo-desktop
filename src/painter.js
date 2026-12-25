@@ -262,7 +262,7 @@ class PetPainter {
       const prev = this.#routine.current;
       const p = this.#routine.sample(now);
       if (!prev && this.#routine.current === 'run') this.#onRun?.();
-      return p;
+      return bubble && !this.#routine.current ? null : p;
     }
     if (this.#state === 'HOVER' && this.#routine.mode !== 'still' && elapsed < gestures.durations.wave) {
       const wave = gestures.poseAt('wave',elapsed);
@@ -282,6 +282,19 @@ class PetPainter {
       case 'SPECIAL': return {...gestures.poseAt('rest',0), sprout:elapsed<540 ? 1 : -1, left:'hip',right:'curl'};
       default: return null;
     }
+  }
+
+  #restSheet() {
+    return this.#poseSheet('rest', gestures.poseAt('rest',0));
+  }
+
+  // A horizontal chat balloon belongs beside the avatar, never over its head.
+  drawAvatar(canvas) {
+    canvas.width=18;
+    canvas.height=15;
+    const ctx=canvas.getContext('2d');
+    ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(this.#restSheet(),1,0,18,15,0,0,18,15);
   }
 
   #poseSheet(key,pose) {
@@ -331,6 +344,12 @@ class PetPainter {
     const moving = !this.#paused;
     const bubble = !!sticker || gestures.bubbleFor(this.#state,this.#bubbles);
     const pose = this.#pose(now,elapsed,bubble);
+    // Reserve the two-hands-up pose for overhead balloons. Keep intentional
+    // one-handed gestures and poses that are holding an object.
+    if (!bubble && pose && !pose.model && pose.left===pose.right &&
+        ['high','up','out'].includes(pose.left)) pose.left=pose.right='low';
+    if (bubble && pose && !pose.model && pose.left===pose.right &&
+        ['rest','low'].includes(pose.left)) pose.left=pose.right='up';
     const poseKey = pose && [pose.left,pose.right,pose.sprout,pose.feet,pose.face,+pose.squat,
       pose.model,pose.frame,pose.item,pose.shine,pose.facing].join(',');
     if (canvas.dataset) canvas.dataset.action = this.#reaction?.type ||
@@ -438,16 +457,18 @@ class PetPainter {
     const bodyW = Math.round(14 * unit), bodyH = Math.round(15 * unit);
     const x = Math.round((w - bodyW) / 2) + dx + shift;
     const y = Math.round(h / 2 + 1.5 * unit) + dy - lift;
+    const poseW = Math.round(18*unit);
+    const poseX = Math.round((w-poseW)/2)+dx+shift;
     if (pose) {
       const grid = this.#poseSheet(poseKey,pose);
-      const poseW = Math.round(18*unit);
       const rows = grid.height;
       const above = Math.round((rows-15)*unit);
-      g.drawImage(grid, 1,0,18,rows,Math.round((w-poseW)/2)+shift,y-above,poseW,bodyH+above);
+      g.drawImage(grid, 1,0,18,rows,poseX,y-above,poseW,bodyH+above);
     } else if (this.#walking) {
       // 最后一行只有 (3,32) 和 (12,32) 两个脚像素，单独绘制以免留下重影。
       const torso = Math.round(bodyH * 14 / 15);
-      g.drawImage(sheet, 1, 18, 14, 14, x, y, bodyW, torso);
+      if (bubble) g.drawImage(sheet, 1, 18, 14, 14, x, y, bodyW, torso);
+      else g.drawImage(this.#restSheet(),1,0,18,14,poseX,y,poseW,torso);
       const inset = Math.round(2 * bodyW / 14);
       const footW = Math.round(3 * bodyW / 14) - inset;
       const footH = bodyH - torso;
@@ -459,6 +480,8 @@ class PetPainter {
       };
       foot(3, x + inset + stride, liftLeft);
       foot(12, x + bodyW - inset - footW - stride, liftRight);
+    } else if (!bubble) {
+      g.drawImage(this.#restSheet(),1,0,18,15,poseX,y,poseW,bodyH);
     } else {
       g.drawImage(sheet, 1, 18, 14, 15, x, y, bodyW, bodyH);
     }

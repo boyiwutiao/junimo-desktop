@@ -108,6 +108,24 @@ test('a local expression can briefly overlay a busy pet and expires even if paus
   assert(!r.calls.some(c=>c[2]===16));
 });
 
+test('standing and walking use lowered arms unless an overhead balloon is visible', () => {
+  const r=rig(3,2,{motion:'still',bubbles:'auto'});
+  r.set('SLEEP');
+  assert.deepEqual(r.calls[0].slice(0,4),[1,0,18,15]);
+  r.painter.setWalking(1);
+  assert.deepEqual(r.calls[0].slice(0,4),[1,0,18,14]);
+  r.painter.setPaused(true);
+  assert.deepEqual(r.calls[0].slice(0,4),[1,0,18,15]);
+  r.painter.setPaused(false);
+  r.painter.reply('hop',states.SUCCESS_HEART,true);
+  assert.equal(r.poses.at(-1).left,'up');
+  assert.equal(r.poses.at(-1).right,'up');
+  r.painter.setBubbles('off');
+  r.tick(460);
+  assert.equal(r.poses.at(-1).left,'low');
+  assert.equal(r.poses.at(-1).right,'low');
+});
+
 test('a chat run faces its desktop destination across task phase changes', () => {
   const r=rig();
   r.set('THINKING');

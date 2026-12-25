@@ -48,7 +48,7 @@ main,#browse,#editor { min-height:0; display:flex; flex-direction:column; flex:1
   padding:9px 13px; max-width:82%; white-space:pre-wrap; overflow-wrap:anywhere; }
 .sticker { display:flex; flex:none; align-self:flex-start; align-items:center; gap:6px; padding:0; }
 .sticker:hover { background:transparent; }
-.sticker .face { width:32px; image-rendering:pixelated; }
+.sticker .face { width:36px; height:30px; aspect-ratio:auto; margin:0; image-rendering:pixelated; }
 /* A stepped outline and a left-facing tail, pointing at the avatar. */
 .speech { position:relative; display:grid; place-items:center; padding-left:10px; width:84px; height:44px;
   background:#38604c; clip-path:path('M18 0H76V2H80V4H82V8H84V36H82V40H80V42H76V44H18V42H14V40H12V36H10V32H6V30H2V28H0V26H4V24H8V20H10V8H12V4H14V2H18Z'); }
@@ -76,7 +76,7 @@ main,#browse,#editor { min-height:0; display:flex; flex-direction:column; flex:1
 #add,#save,#cancel { margin-left:auto; }
 #items { padding-top:3px; }
 .no-notes { min-height:80%; }
-.no-notes img { width:48px; height:48px; image-rendering:pixelated; margin-bottom:12px; }
+.no-notes canvas { width:54px; height:45px; aspect-ratio:auto; margin-bottom:12px; }
 .note-row { display:flex; align-items:flex-start; gap:3px; padding:6px;
   background:#fffefa; border:1px solid var(--line); border-radius:12px; margin-bottom:9px; }
 .note-row input { width:18px; height:18px; margin:10px 2px 0 6px; accent-color:var(--green); cursor:pointer; }

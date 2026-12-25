@@ -23,6 +23,7 @@ module.exports=async ({openPanel,cottage,capture,action}) => {
     assert.equal(sizes[1],sizes[3]);
   };
   await load('chat');
+  assert.equal(await js('document.querySelector("#message").placeholder'),'人，你有什么想和窝说的嘛？');
   await capture(panel,'welcome.png');
   for (const [text,pose] of [['你好','wave'],['抱苹果','apple'],['跳舞吧','dance'],['我喜欢你','hop']]) {
     await js(`document.querySelector('#message').value=${JSON.stringify(text)};
@@ -31,6 +32,28 @@ module.exports=async ({openPanel,cottage,capture,action}) => {
     await until(async()=>await action()===pose && await js('document.querySelector("canvas").dataset.action')===pose,pose);
   }
   assert.equal(await js('document.querySelectorAll(".sticker").length'),4);
+  const replyPixels=await js(`(()=>{
+    const last=document.querySelector('.sticker:last-child');
+    const face=last.querySelector('canvas.face');
+    const arm=face.getContext('2d').getImageData(0,0,18,15).data;
+    const hand=[];
+    for (let y=0;y<15;y++) for(let x=0;x<3;x++) {
+      const alpha=x=>arm[(18*y+x)*4+3];
+      if(alpha(x)!==alpha(17-x)) throw new Error('Asymmetric arms');
+      if(alpha(x)) hand.push([x,y]);
+    }
+    const icon=last.querySelector('.emotion');
+    const heart=icon.getContext('2d').getImageData(0,0,icon.width,icon.height).data;
+    let ink=0,extra=0;
+    for (let i=0;i<heart.length;i+=4) if (heart[i+3]) {
+      ink++;
+      if(heart[i]-heart[i+2]<=60 || heart[i+3]!==255) extra++;
+    }
+    return {hand,ink,extra};
+  })()`);
+  assert.deepEqual(replyPixels.hand,[[2,7],[0,8],[1,8],[0,9]]);
+  assert(replyPixels.ink>150 && replyPixels.extra===0,JSON.stringify(replyPixels));
+  console.log('Chat avatar arms and isolated heart pixels OK',replyPixels);
   assert(await js('(()=>{const h=document.querySelector("#history");return h.scrollTop+h.clientHeight>=h.scrollHeight-2})()'));
   await capture(panel,'chat.png');
   await click('#memos-tab');

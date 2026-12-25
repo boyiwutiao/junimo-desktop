@@ -63,6 +63,24 @@ test('the three original front-facing gestures retain the torso, cheeks and pale
   }
 });
 
+test('all eight carry frames keep the original arms and swing only the legs', () => {
+  const source = Uint32Array.from({length:210},(_,i)=>0xff000001+i);
+  const feet = new Set();
+  for (let ms=0; ms<durations.carry; ms+=150) {
+    const pose = poseAt('carry',ms);
+    const lifted = rasterPose(source,pose);
+    const base = rasterPose(source,{...pose,model:null});
+    const top = 8*20; // extra rows above the original 14 by 15 sprite
+    for (let y=0;y<14;y++) for(let x=0;x<20;x++) {
+      const mouth = y===11 && (x===9 || x===10);
+      assert.equal(lifted[top+y*20+x],mouth ? source[130] : base[y*20+x],
+        'carry frame '+pose.frame+' at '+x+','+y);
+    }
+    feet.add(lifted.slice(top+14*20).join(','));
+  }
+  assert.equal(feet.size,5);
+});
+
 test('only daily actions are random, while treasure alternates crops and a gem', () => {
   const {choices} = require('../src/gestures.js');
   assert.deepEqual(choices,['hop','wave','dance','nap','apple','treasure','spin','run']);

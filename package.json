@@ -1,7 +1,7 @@
 {
   "name": "blue-junimo-desktop",
   "productName": "祝尼魔桌宠",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "本地透明窗口像素桌宠",
   "private": true,
   "main": "src/main.cjs",

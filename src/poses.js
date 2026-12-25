@@ -200,9 +200,9 @@ const JunimoPoses = (() => {
       const swing = [0,1,2,1,0,-1,-2,-1][f];
       points([[6,12],[6+Math.sign(swing),13],[6+swing,14],
         [13,12],[13+Math.sign(swing),13],[13+swing,14]]);
-      points([[9,9],[10,9],[3,9],[3,10],[16,9],[16,10]]);
-      if (swing>0) put(4,11);
-      if (swing<0) put(15,11);
+      // Both arms are already in the raised base. Add just the surprised
+      // mouth here so the leg swing cannot extend the hands below the body.
+      points([[9,9],[10,9]]);
     } else if (p.model === 'apple') {
       // Pull the apple in from one side, tuck both hands around the fruit.
       for (let y=7;y<12;y++) for (let x=6;x<=13;x++) put(x,y,'B');
