@@ -4,7 +4,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {runInNewContext} = require('node:vm');
-const {describe,draw,validBirthday} = require('../src/calendar.js');
+const {describe,draw,validBirthday,entries} = require('../src/calendar.js');
 const calendarSource = readFileSync(require.resolve('../src/calendar.js'),'utf8');
 
 const date = iso=>new Date(iso+'T12:00:00');
@@ -64,6 +64,64 @@ test('browser export works offline even when the runtime omits the Chinese calen
   runInNewContext(calendarSource,{window,Intl:{}});
   assert.equal(window.JunimoCalendar.describe(date('2026-12-25')).key,'christmas');
   assert.equal(window.JunimoCalendar.describe(date('2026-04-02')).key,'spring');
+  const env={window:{},Intl:{}};
+  for(const file of ['calendar-data','festival-art','term-art','calendar']){
+    runInNewContext(readFileSync(require.resolve('../src/'+file+'.js'),'utf8'),env);
+  }
+  assert.equal(env.window.JunimoCalendar.describe(date('2027-02-05')).key,'eve');
+  assert.equal(env.window.JunimoCalendar.describe(date('2027-03-21')).term,'春分');
+});
+
+test('all terms follow the civil dates in Hong Kong Observatory calendars',()=>{
+  // https://www.hko.gov.hk/tc/gts/time/calendar/pdf/files/2026.pdf
+  // https://www.hko.gov.hk/tc/gts/time/calendar/pdf/files/2027.pdf
+  const days={
+    2026:[5,20,4,18,5,20,5,20,5,21,5,21,7,23,7,23,7,23,8,23,7,22,7,22],
+    2027:[5,20,4,19,6,21,5,20,6,21,6,21,7,23,8,23,8,23,8,23,7,22,7,22]
+  };
+  const names='小寒 大寒 立春 雨水 惊蛰 春分 清明 谷雨 立夏 小满 芒种 夏至 小暑 大暑 立秋 处暑 白露 秋分 寒露 霜降 立冬 小雪 大雪 冬至'.split(' ');
+  for(const year of [2026,2027]){
+    const terms=entries(year,'terms');
+    assert.deepEqual(terms.map(t=>t.name),names);
+    assert.deepEqual(terms.map(t=>t.day),days[year]);
+  }
+  const actions=require('../src/gestures.js').choices;
+  for(let year=1901;year<=2100;year++){
+    const terms=entries(year,'terms'), festivals=entries(year,'festivals');
+    assert.equal(terms.length,24);
+    assert(festivals.length>=17 && festivals.length<=19);
+    for(const {key,month,day,action,name} of [...terms,...festivals]){
+      assert(name && actions.includes(action),key);
+      const d=new Date(year,month-1,day,0,0,0);
+      assert.equal(d.getDate(),day);
+      assert(describe(d).keys.includes(key));
+      assert.equal(describe(d,{seasons:false,holidays:false}).key,null);
+    }
+  }
+});
+
+test('regional celebrations, short final lunar months, and dates that share two events',()=>{
+  for(const [day,key] of Object.entries({
+    '2026-01-26':'laba','2026-02-10':'littleNorth','2026-02-11':'littleSouth',
+    '2026-02-16':'eve','2026-03-20':'longtaitou','2026-04-04':'hanshi','2026-04-05':'qingming',
+    '2026-04-19':'shangsi','2026-08-19':'qixi','2026-08-27':'zhongyuan','2026-10-18':'chongyang',
+    '2026-11-09':'hanyi','2026-11-23':'xiayuan','2026-12-22':'dongzhi',
+    '2027-01-15':'laba','2027-01-30':'littleNorth','2027-01-31':'littleSouth',
+    '2027-02-05':'eve','2030-02-02':'eve'
+  }))assert.equal(describe(date(day)).holiday,key,day);
+  const both=describe(date('2027-08-08'));
+  assert.match(both.label,/七夕.*立秋/);
+  assert.deepEqual(both.keys,['qixi','term14']);
+  assert.deepEqual(describe(date('2027-08-08'),{birthday:'08-08'}).keys,['birthday']);
+  assert.deepEqual(describe(date('2026-04-05')).keys,['qingming','term6']);
+  const cells=(info,time)=>{
+    const inks=[];
+    draw({fillRect(x,y){inks.push([x,y,this.fillStyle]);}},info,time,20,37);
+    return inks;
+  };
+  assert.deepEqual(cells(both,0),cells({key:'qixi'},0));
+  assert.deepEqual(cells(both,4800),cells({key:'term14'},0));
+  assert.deepEqual(cells(both,9600),cells(both,0));
 });
 
 test('seasonal responses follow the selected motion and return to the idle drawing',()=>{
@@ -87,8 +145,10 @@ test('seasonal responses follow the selected motion and return to the idle drawi
 
 test('each motif animates in hard integer cells above the pet, at every display scale',()=>{
   const signatures=new Set();
-  for (const [iso,key,options] of cases) {
-    const info=describe(date(iso),options);
+  const gallery=[...entries(2026,'festivals'),...entries(2026,'terms')];
+  const all=new Map(gallery.map(item=>[item.key,item]));
+  for(const [iso,key,options] of cases) all.set(key,describe(date(iso),options));
+  for (const [key,info] of all) {
     assert.equal(info.key,key);
     assert(info.label && info.action);
     const frames=new Set();
@@ -115,5 +175,5 @@ test('each motif animates in hard integer cells above the pet, at every display 
     }
     assert(frames.size>=3,key);
   }
-  assert.equal(signatures.size,cases.length);
+  assert.equal(signatures.size,all.size);
 });

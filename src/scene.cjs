@@ -36,6 +36,7 @@ function parseScene(line) {
 
 function watchScene(callback, {
   monitorWindows=true, monitorQuiet=true, platform=process.platform,
+  petHandle, onTaskbarCover,
   launch=spawn, retryMs=5000, timeoutMs=12500
 }={}) {
   if (platform!=='win32' || (!monitorWindows && !monitorQuiet)) return ()=>{};
@@ -55,8 +56,9 @@ function watchScene(callback, {
     if (stopped) return;
     let child;
     try {
-      child=launch(path.join(__dirname,'native','DesktopScene.exe'),
-        [String(process.pid),monitorWindows?'1':'0',monitorQuiet?'1':'0'],
+      const args=[String(process.pid),monitorWindows?'1':'0',monitorQuiet?'1':'0'];
+      if(petHandle)args.push(String(petHandle));
+      child=launch(path.join(__dirname,'native','DesktopScene.exe'),args,
         {windowsHide:true, stdio:['pipe','pipe','ignore']});
     } catch { return restart(); }
     const input=createInterface({input:child.stdout, crlfDelay:Infinity});
@@ -87,6 +89,7 @@ function watchScene(callback, {
     deadline=setTimeout(disconnect,timeoutMs).unref();
     input.on('line',line=>{
       if (stopped || closed) return;
+      if(line==='taskbar-covered' && petHandle){onTaskbarCover?.();return;}
       const state=parseScene(line);
       if (!state) return;
       clearTimeout(deadline);

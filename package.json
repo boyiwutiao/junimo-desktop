@@ -1,7 +1,7 @@
 {
   "name": "blue-junimo-desktop",
   "productName": "祝尼魔桌宠",
-  "version": "1.6.0",
+  "version": "1.7.1",
   "description": "本地透明窗口像素桌宠",
   "private": true,
   "main": "src/main.cjs",
@@ -10,6 +10,7 @@
     "start": "electron .",
     "test": "node --test test/*.test.cjs",
     "build:input": "node tools/build-input.cjs",
+    "build:calendar": "node tools/build-calendar.cjs",
     "test:input": "electron tools/input-check.cjs",
     "test:alpha": "electron . --smoke-test --check-alpha",
     "preview:actions": "node tools/preview-actions.cjs",
@@ -24,6 +25,7 @@
   },
   "devDependencies": {
     "electron": "45.8.2",
+    "lunar-javascript": "1.7.9",
     "resedit": "3.1.1"
   }
 }

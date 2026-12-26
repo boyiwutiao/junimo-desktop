@@ -28,6 +28,8 @@ module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer,
   assert(option('待机随机走动').checked);
   autoWalk();
   if(process.argv.includes('--check-food')) {
+    daily.applyDaily({seasons:true,breakMinutes:0});
+    daily.dailyTick(new Date(2026,6,10,12).getTime(),0);
     return require('./check-food.cjs')({option,cottage,capture});
   }
   if(process.argv.includes('--check-perch')) {
@@ -40,6 +42,8 @@ module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer,
     return require('../tools/alpha-check.cjs')({pet, option, send});
   }
   if (process.argv.includes('--cottage-only')) {
+    daily.applyDaily({seasons:true,breakMinutes:0});
+    daily.dailyTick(new Date(2026,3,10,12).getTime(),0);
     return require('./check-panel.cjs')({openPanel,cottage,capture,action:()=>js('document.querySelector("canvas").dataset.action')});
   }
   // Synthetic drag input must not overlap real mouse traffic on the desktop.
@@ -318,6 +322,8 @@ module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer,
   await wait(350);
   assert.equal(await action(),'land');
   await wait(530);
+  assert.equal(await action(),'land','finishing the landing with a seated leg swing');
+  await wait(1800);
   assert.notEqual(await action(),'land');
   const [x,y] = pet.getPosition();
   assert(Math.abs(x-left-12)<=1 && Math.abs(y-top-7)<=1, 'Window must follow the drag');

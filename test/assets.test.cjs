@@ -67,6 +67,52 @@ function checkGrid(file) {
   return tiles.map(p => p & 255 ? p >>> 8 : null);
 }
 
+test('抱苹果时先伸手，双手贴住果实再一起举起，松手后回到垂手姿势', () => {
+  const {poseAt,rasterPose,durations} = require('../src/gestures.js');
+  const pixels=decode('04_smile.png');
+  const source=Uint32Array.from({length:14*15},(_,i)=>{
+    const x=grid.x+grid.cell*(1+i%14), y=grid.y+grid.cell*(18+Math.floor(i/14));
+    return pixels.readUInt32LE((y*canvas.width+x)*4);
+  });
+  const ink=source[130];
+  const red=new Set([0xff5049f4,0xff4120aa]);
+  const fruit=new Set([...red,0xffddf9ff]); // including the cream highlight
+  const rest=rasterPose(source,poseAt('rest',0));
+  const frame=ms=>rasterPose(source,poseAt('apple',ms));
+  const end=durations.apple;
+  assert.deepEqual(frame(0),rest);
+  assert.deepEqual(frame(end-1),rest);
+  const heights=new Set();
+  for(let ms=0;ms<end;ms+=30){
+    const pose=poseAt('apple',ms);
+    const cells=frame(ms);
+    assert.equal(pose.model,'apple'); // no raised balloon arms, even during entry and exit
+    const edge=Math.min(ms,end-ms);
+    if(edge<360){
+      assert(!cells.some(c=>red.has(c)));
+      continue;
+    }
+    const at=(x,y)=>cells[y*20+x];
+    for(let y=0;y<15;y++){
+      for(const x of [0,1,2,3,16,17,18,19])assert.equal(at(x,y),0,'stray arm at '+ms);
+    }
+    const ground=Math.floor(cells.findLastIndex(c=>red.has(c))/20);
+    heights.add(ground);
+    assert.equal(ground,edge<840?14:13);
+    const grip=ground-2;
+    for(const side of [x=>x,x=>19-x]){
+      // Trace from the body outline across each forearm to the fruit.
+      for(const x of [4,5,6])assert.equal(at(side(x),grip-1),ink);
+      assert.equal(at(side(7),grip),ink);
+      const tip=pose.face==='happy'?8:7;
+      assert.equal(at(side(tip),grip),ink);
+      assert(fruit.has(at(side(tip+1),grip)),'missing contact at '+ms);
+    }
+    assert.equal(cells.filter(c=>c===source[157]).length,4);
+  }
+  assert.deepEqual([...heights],[14,13]);
+});
+
 test('9 张 512×512 透明 PNG 具有一致的气泡、角色和无杂色的像素格', () => {
   assert.deepEqual(canvas, { width: 512, height: 512 });
   assert.deepEqual(grid, { x: 144, y: 24, cell: 14, columns: 16, rows: 33 });

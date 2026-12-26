@@ -26,6 +26,11 @@ function tint(key) {
 function animate(result) {
   painter.reply(result.action,images.get(result.file),result.file==='01_heart.png');
 }
+function applySeason({daily,calendar}) {
+  // The landscape follows the season even when a holiday takes priority above the pet.
+  $('.meadow').dataset.season=calendar.season || 'classic';
+  painter.daily(daily,calendar);
+}
 // Only the symbol is reused from the 16 × 16 source bubble. Its original
 // downward tail and outline stay on the desktop, outside the chat thread.
 const symbols={
@@ -206,8 +211,9 @@ function wireMemos() {
     catch(err) {report(err);}
   };
 }
-let openMeals;
+let openMeals,prefs;
 function page(name) {
+  if(name==='preferences' && !$('#calendar-book').hidden) prefs.select('daily');
   document.body.dataset.page=name;
   for(const k of ['chat','memos','food','preferences']){
     $('#'+k).hidden=name!==k;
@@ -228,11 +234,11 @@ async function start() {
   painter=new PetPainter($('canvas'),null,{motion:'auto',bubbles:'auto'});
   tint(config.tint);
   painter.setSprite('SLEEP',images.get('09_sleep.png'),'float');
-  const prefs=wirePreferences(config,request,report);
+  prefs=wirePreferences(config,request,report);
   openMeals=wireMeals(request,report,()=>animate({action:'apple',file:'04_smile.png'}));
-  painter.daily(config.daily,config.calendar);
+  applySeason(config);
   window.cottage.listen(({type,data})=>{
-    if(type==='daily'){prefs(data);painter.daily(data.daily,data.calendar);}
+    if(type==='daily'){prefs.update(data);applySeason(data);}
     if (type==='tint') tint(data);
     if (type==='page') {
       if (data==='memos' && $('#editor').hidden) completed=false;

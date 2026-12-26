@@ -139,6 +139,23 @@ test('yawn, roll and daydream begin and end at rest and keep the original palett
   }
 });
 
+test('taskbar touchdown crouches, rebounds 1.2 cells once and lands before the swing',()=>{
+  assert.equal(durations.settle,480);
+  assert(!require('../src/gestures.js').choices.includes('settle'));
+  const apex=durations.settle/2;
+  let previous=0;
+  for(let ms=0;ms<durations.settle;ms+=10){
+    const p=poseAt('settle',ms);
+    assert.equal(p.squat,ms<90 || ms>390);
+    assert.equal(p.feet,0);
+    assert(ms<=apex?p.lift>=previous:p.lift<=previous);
+    if(p.squat)assert.equal(p.lift,0);
+    previous=p.lift;
+  }
+  assert.equal(poseAt('settle',apex).lift,1.2);
+  assert.equal(poseAt('sit',0).frame,0);
+});
+
 test('seated hips remain on the ledge while the legs swing, and climbing alternates grips', () => {
   const source=Uint32Array.from({length:210},(_,i)=>0xff000001+i);
   const legs=new Set(), grips=[];
@@ -173,4 +190,13 @@ test('the sprint is mirrored and release conserves the original resting baseline
   assert.equal(at(300),0);
   assert(at(500)>1 && at(500)<at(0));
   assert.equal(at(800),0);
+});
+
+test('releasing a dragged pet bounces once, then seats it for a complete leg swing',()=>{
+  assert(poseAt('land',515).lift>1);
+  assert(poseAt('land',700).squat);
+  for(let t=0;t<durations.sit;t+=60){
+    assert.deepEqual(poseAt('land',730+t),poseAt('sit',t));
+  }
+  assert.deepEqual(poseAt('land',730+durations.sit),poseAt('rest',0));
 });

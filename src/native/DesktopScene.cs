@@ -1,6 +1,7 @@
 // A read-only sensor for the desktop pet. No hooks, screenshots, audio or storage.
 // Stdout contains a mode bitmask and three frames (foreground, cottage, Codex).
 // Each frame is a transient target number and four physical pixel coordinates.
+// A separate taskbar-covered line reports a change to the seated pet's z-order.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -25,6 +26,7 @@ internal static class DesktopScene {
   [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr hwnd);
   [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr hwnd,int index);
   [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd,out Rect bounds);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd,out Rect bounds);
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd,ref Point origin);
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd,uint command);
   [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
@@ -249,8 +251,39 @@ internal static class DesktopScene {
     return found;
   }
 
+  // Only inspect z-order while the pet actually extends into a bottom bar.
+  // Transparent/click-through pets cannot reliably use a pointer hit test.
+  static bool OverBar(IntPtr pet,out Rect b,out MonitorInfo m) {
+    b=new Rect();
+    m=new MonitorInfo {size=Marshal.SizeOf(typeof(MonitorInfo))};
+    return pet!=IntPtr.Zero && Owner(pet)==parent && IsWindowVisible(pet) &&
+      GetWindowRect(pet,out b) && GetMonitorInfoW(MonitorFromWindow(pet,0),ref m) &&
+      m.work.bottom<m.bounds.bottom && b.bottom>m.work.bottom;
+  }
+  static bool BarAbove(IntPtr pet,Rect b,int edge) {
+    bool covered=false;
+    EnumWindows(delegate(IntPtr hwnd,IntPtr data) {
+      if(hwnd==pet)return false;
+      Rect r;
+      if(!IsWindowVisible(hwnd) || IsIconic(hwnd) || !GetWindowRect(hwnd,out r) ||
+         r.bottom<=edge || r.top>=b.bottom || r.left>=b.right || r.right<=b.left)return true;
+      // The taskbar can have separate shell surfaces on secondary monitors.
+      // Ignore ordinary windows and menus that straddle the edge.
+      if(r.top<edge-1) {
+        string kind=ClassName(hwnd);
+        if(kind!="Shell_TrayWnd" && kind!="Shell_SecondaryTrayWnd")return true;
+      }
+      if(Cloaked(hwnd))return true;
+      covered=true;
+      return false;
+    },IntPtr.Zero);
+    return covered;
+  }
   static int Main(string[] args) {
-    if (args.Length!=3 || !UInt32.TryParse(args[0],out parent) || parent==0) return 1;
+    if ((args.Length!=3 && args.Length!=4) || !UInt32.TryParse(args[0],out parent) || parent==0) return 1;
+    uint handle=0;
+    if(args.Length==4 && !UInt32.TryParse(args[3],out handle))return 1;
+    IntPtr pet=new IntPtr((long)handle);
     bool windows=args[1]=="1", quiet=args[2]=="1";
     if (!windows && !quiet) return 0;
     SetThreadDpiAwarenessContext(new IntPtr(-4));
@@ -281,7 +314,24 @@ internal static class DesktopScene {
         last=record;
       }
       frame=(frame+1)%12;
-    } while(!Done.WaitOne(400));
+      // Preserve the 400 ms scene cadence. During a sit, check the shell
+      // between samples and send at most one correction per scene interval.
+      Rect bounds;
+      MonitorInfo monitor;
+      if(!OverBar(pet,out bounds,out monitor)) {
+        if(Done.WaitOne(400))break;
+      } else {
+        bool sent=false;
+        for(int n=0;n<5;n++){
+          if(!sent && BarAbove(pet,bounds,monitor.work.bottom)){
+            try { Console.WriteLine("taskbar-covered"); Console.Out.Flush(); }
+            catch(IOException) { return 0; }
+            sent=true;
+          }
+          if(Done.WaitOne(80))return 0;
+        }
+      }
+    } while(true);
     return 0;
   }
 }

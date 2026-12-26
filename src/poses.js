@@ -5,8 +5,8 @@
 const JunimoPoses = (() => {
   const durations = {
     nap:4800, apple:3480, treasure:3120, spin:1920, run:1800,
-    pet:1450, carry:1200, land:800, work:1700,
-    yawn:2760, roll:2160, daze:3960, sit:1800, climb:960
+    pet:1450, carry:1200, land:2530, work:1700,
+    yawn:2760, roll:2160, daze:3960, settle:480, sit:1800, climb:960
   };
   const arc = t => 4*t*(1-t);
   function animate(p,name,ms) {
@@ -47,6 +47,18 @@ const JunimoPoses = (() => {
         p.dx = (ms-300)/780-1;
         p.lift = 0.45*arc(((ms-300)%390)/390);
         break;
+      case 'settle':
+        p.left = p.right = 'hip';
+        if (edge < 90) {
+          p.squat = true;
+          p.face = 'closed';
+          p.sprout = ms<left ? -1 : 0;
+        } else {
+          p.lift = 1.2*arc((ms-90)/(durations.settle-180));
+          p.face = 'happy';
+          p.sprout = ms<left ? 1 : -1;
+        }
+        break;
       case 'sit':
         p.model = 'sit';
         p.frame = Math.floor(ms/150);
@@ -70,13 +82,14 @@ const JunimoPoses = (() => {
         }
         break;
       case 'apple':
-        p.squat = edge < 360;
-        if (edge < 180) { p.right = 'low'; break; }
+        // Keep the whole gesture in one model, including the approach and
+        // release, so an overhead reply never swaps in the balloon arms.
         p.model = 'apple';
-        p.frame = edge < 360 ? 2 : edge < 540 ? 1 : 0;
-        p.face = ms > 880 && ms < 2100 ? 'happy' : 'hug';
-        p.sprout = beat%8 < 4 ? -1 : 0;
-        p.dx = 0.38*Math.sin(ms*Math.PI/870);
+        p.frame = Math.min(7,Math.floor(edge/120));
+        p.squat = p.frame>0 && p.frame<6;
+        p.face = ms>=1080 && ms<2280 ? 'happy' : 'hug';
+        p.sprout = p.squat || p.face==='happy' ? -1 : 0;
+        if (p.frame===7) p.dx = 0.32*Math.sin((ms-840)*Math.PI/900);
         break;
       case 'treasure':
         if (edge < 240) { p.squat = true; p.left = p.right = 'low'; break; }
@@ -135,6 +148,8 @@ const JunimoPoses = (() => {
           p.lift = 1.45*arc((ms-380)/270);
           p.left = p.right = 'out';
           p.face = 'happy';
+        } else {
+          return animate(p,'sit',ms-730);
         }
         break;
       case 'work':
@@ -156,8 +171,20 @@ const JunimoPoses = (() => {
     G:0x80d249, g:0x37804b, V:0xaf76ff, v:0x6e3dc8, L:0xe6c7ff,
     C:0xa05831, c:0x673425, U:0x457999, H:0xf5a892
   }).map(([k,v]) => [k,color(v)]));
-  const apple = [
-    '...cGG.', '...cg..', '.##.##.', '#RWRRR#', '#RRRRr#', '#RRRrr#', '.#rrr#.', '..###..'
+  // Both hands close below the body before the fruit peeks out. Lift the
+  // fruit and the grips as a single unit as the pet straightens up.
+  const apple = ['..cGG.','.RrRR.','RWRRRR','RRRRRr','rRRRrr','.rrrr.'];
+  const cradle = [[5,10],[6,10],[7,11]];
+  const pickup = cradle.map(([x,y])=>[x,y+1]);
+  const scoop = [
+    null,
+    {arm:[[3,8],[2,9],[2,10],[3,11]]},
+    {arm:[[3,9],[3,10],[4,11],[5,11],[6,11],[7,12]]},
+    {arm:pickup, y:11, fruit:['..cGG.','.RRRr.','.RRrr.','..rr..']},
+    {arm:pickup, y:10, fruit:['..cGG.','.RrRR.','RWRRRr','rRRRrr','.rrrr.']},
+    {arm:pickup, y:9, fruit:apple},
+    {arm:pickup, y:9, fruit:apple},
+    {arm:cradle, y:8, fruit:apple}
   ];
   const treasures = [
     ['...gGGg..','....g....','...#Y#...','###YWY###','#YWWYYYO#','.#YYYOO#.','.#OOYOO#.','.#O#.#O#.'],
@@ -199,6 +226,36 @@ const JunimoPoses = (() => {
       for (let i=0; i<data.length; i+=20) data.subarray(i,i+20).reverse();
     };
     const f = p.frame;
+    if (p.model==='apple') {
+      if (!f) return base;
+      // Copy the torso and feet only. Stamping a second pair of arms on the
+      // standing pose leaves detached pixels at the outer edges of the hug.
+      for (let row=0;row<15;row++) {
+        const start=row*20+4;
+        data.set(base.subarray(start,start+12),start);
+      }
+      const {arm,fruit,y}=scoop[f];
+      if (f>=2) {
+        const eyes=f<7 ? 8 : 7;
+        // Clear just the old eyes and blush, then round the lower edge
+        // outward in the crouch to leave room for the lowered forearms.
+        stamp(5,8,['BBBBBBBBBB','BBBBBBBBBB','BBBBBBBBBB','BBBBBBBBBB']);
+        if (f<7) stamp(4,12,['#BBBBBBBBBB#','.##########.']);
+        else stamp(6,12,['BBBBBBBB']);
+        for (const x of [7,12]) {
+          put(x,eyes);
+          if (p.face==='happy') {put(x-1,eyes+1);put(x+1,eyes+1);}
+          else put(x,eyes+1,'T');
+          put(x<10?6:13,eyes+2,'P');
+          put(x<10?5:14,eyes+2,'P');
+        }
+        if (fruit) stamp(7,y,fruit);
+      }
+      for (const [x,y] of arm) {put(x,y);put(19-x,y);}
+      // Relax the grip again before putting the apple down.
+      if (p.face==='happy') points([[8,11],[11,11]]);
+      return data;
+    }
     if (p.model === 'sit' || p.model === 'climb') {
       // Copy only the torso. Resting arms and feet would leave ghost pixels.
       const sitting = p.model === 'sit';
@@ -335,18 +392,6 @@ const JunimoPoses = (() => {
       // Both arms are already in the raised base. Add just the surprised
       // mouth here so the leg swing cannot extend the hands below the body.
       points([[9,9],[10,9]]);
-    } else if (p.model === 'apple') {
-      // Pull the apple in from one side, tuck both hands around the fruit.
-      for (let y=7;y<12;y++) for (let x=6;x<=13;x++) put(x,y,'B');
-      for (const x of [7,12]) {
-        put(x,7);
-        if (p.face==='happy') { put(x-1,8); put(x+1,8); }
-        else put(x,8,'T');
-        put(x<10 ? 6 : 13,9,'P');
-      }
-      const x=6+2*f;
-      stamp(x,7,apple);
-      points([[3,11],[4,12],[5,12],[6,12],[6,11],[16,11],[15,12],[14,12],[13,12],[12,11]]);
     } else if (raised) {
       const y=-9+2*f;
       for (let j=y+6; j<=1; j++) points([[2,j],[17,j]]);

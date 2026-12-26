@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { options, breakClock } = require('../src/daily.cjs');
-const { choices, Routine, poseAt } = require('../src/gestures.js');
+const { choices, Routine, poseAt, durations } = require('../src/gestures.js');
 const { destination, route, createPerch } = require('../src/perch.cjs');
 const { size, sizes, bodyHeight } = require('../src/placement.cjs');
 
@@ -78,12 +78,22 @@ test('seasonal preference respects equal-weight repeat avoidance, exclusions and
 const area = {x:-1280,y:-100,width:1280,height:960,bottomBar:40};
 const pet = {x:-1200,y:500,width:93,height:173};
 const win = {id:3,x:-1000,y:200,width:800,height:550};
-test('sitting only overlaps the bottom taskbar by the feet, and stays on the current display', () => {
+test('the seat stays at the taskbar edge with three rows of swinging legs below it', () => {
   const beyond = {...pet,x:100};
   const bottom = area.y + area.height - pet.height;
   assert.deepEqual(destination('sit',beyond,area),{x:-93,y:bottom+14});
   assert.deepEqual(destination('sit',pet,{...area,bottomBar:3}),{x:pet.x,y:bottom+3});
   assert.deepEqual(destination('sit',pet,{...area,bottomBar:0}),{x:pet.x,y:bottom});
+  for(const unit of sizes.keys())for(const scaleFactor of [1,1.25,1.5,1.75,2]){
+    const b={...pet,...size(unit)};
+    const {legs,end}=route('sit',b,{...area,scaleFactor,bottomBar:48});
+    assert.equal(legs.at(-1).pose,'settle');
+    assert.equal(legs.at(-1).ms,durations.settle);
+    assert(legs.every(leg=>leg.y+b.height===area.y+area.height));
+    const feet=(end.y+b.height-area.y-area.height)*scaleFactor;
+    assert(Math.abs(feet-bodyHeight(b,scaleFactor)/5)<=1);
+    assert.equal(end.x,b.x);
+  }
   assert.equal(route('sit',pet,{...area,height:172}),null);
 });
 
@@ -270,17 +280,77 @@ test('a lost target, reduced clearance or suspension immediately interrupts trav
   }
 });
 
+test('the taskbar approach and one landing stay above the ledge until the legs unfold',()=>{
+  for(const bottomBar of [0,3,48])for(const manual of [false,true]){
+    const f=fixture();
+    f.area={...area,bottomBar};
+    const edge=area.y+area.height;
+    const end=destination('sit',f.pet,f.area);
+    assert(f.perch.start('sit',manual));
+    while(f.poses.at(-1)==='approach'){
+      assert(!f.perch.seated);
+      assert(f.pet.y+pet.height<=edge);
+      f.step();
+    }
+    assert.deepEqual(f.poses,['approach','settle']);
+    assert.equal(f.pet.y+pet.height,edge);
+    f.step(durations.settle-1);
+    assert(!f.perch.seated);
+    assert.equal(f.pet.y+pet.height,edge);
+    f.step(1);
+    assert(f.perch.seated);
+    assert.equal(f.pet.y,end.y);
+    f.step(1000);
+    assert.deepEqual(f.poses,['approach','settle','sit']);
+  }
+});
+
+test('holding the landing delays seating, interruption never leaves a pending seat',()=>{
+  for(const reason of ['drag','pause','display','suspend','release']){
+    const f=fixture();
+    f.perch.start('sit');
+    f.until('settle');
+    f.step(100);
+    f.held=true;
+    for(let i=0;i<3;i++)f.step(1000);
+    assert(f.perch.active && !f.perch.seated);
+    if(reason==='drag'||reason==='pause') f.perch.stop();
+    else {
+      f.held=false;
+      if(reason==='display') f.area={...area,height:area.height-40};
+      f.step(reason==='suspend'?2000:durations.settle-101);
+    }
+    if(reason==='release'){
+      assert(!f.perch.seated);
+      f.step(1);
+      assert(f.perch.seated);
+      assert.deepEqual(f.poses,['approach','settle','sit']);
+    } else {
+      assert(!f.perch.active && !f.perch.seated);
+      assert.deepEqual(f.poses,['approach','settle',null]);
+      assert.equal(f.finishes,1);
+      assert(f.perch.start('sit')); // fixture rejects a second pending timer
+    }
+  }
+});
+
 test('manual perches last longer than spontaneous rests and release their pose', () => {
   for (const manual of [false,true]) {
     const f = fixture();
-    Object.assign(f.pet,destination('sit',pet,area));
+    f.pet.y=area.y+area.height-pet.height;
     f.perch.start('sit',manual);
-    assert.deepEqual(f.poses,['sit']);
-    for (let n=0; n<10; n++) f.step(1000);
-    assert.equal(f.perch.active,manual);
-    if(manual) for(let n=0; n<8; n++) f.step(1000);
+    assert(!f.perch.seated);
+    assert.deepEqual(f.poses,['settle']);
+    f.step(durations.settle);
+    assert(f.perch.seated);
+    assert.deepEqual(f.poses,['settle','sit']);
+    for (let n=1; n<(manual?18:10); n++) f.step(1000);
+    f.step(999);
+    assert(f.perch.seated);
+    f.step(1);
     assert.equal(f.perch.active,false);
-    assert.deepEqual(f.poses,['sit',null]);
+    assert.deepEqual(f.poses,['settle','sit',null]);
+    assert(!f.perch.seated);
     assert.equal(f.finishes,1);
   }
 });

@@ -293,7 +293,11 @@ class PetPainter {
         p.lift=Math.abs(Math.sin(t*Math.PI/195))*0.7;
         return p;
       }
-      return gestures.poseAt(this.#perch,(now-this.#perchStart)%gestures.durations[this.#perch]);
+      const elapsed=now-this.#perchStart, duration=gestures.durations[this.#perch];
+      // Holding the mouse can pause the route. Wait on the final crouch
+      // instead of bouncing repeatedly until the main process sends 'sit'.
+      return gestures.poseAt(this.#perch,this.#perch==='settle'
+        ? Math.min(elapsed,duration-1) : elapsed%duration);
     }
     if (Math.abs(this.#walking) === 2) {
       const p = gestures.poseAt('run',(now-this.#walkStart)%gestures.durations.run);

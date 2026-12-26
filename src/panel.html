@@ -9,6 +9,9 @@
   <link rel="stylesheet" href="food.css">
   <script defer src="poses.js"></script>
   <script defer src="gestures.js"></script>
+  <script defer src="calendar-data.js"></script>
+  <script defer src="festival-art.js"></script>
+  <script defer src="term-art.js"></script>
   <script defer src="calendar.js"></script>
   <script defer src="painter.js"></script>
   <script defer src="preferences.js"></script>
@@ -22,7 +25,7 @@
     <button id="chat-tab" aria-pressed="true"><svg viewBox="0 0 20 20"><path d="M3 3h14v11h-6l-5 4v-4H3zM6 7h8M6 10h5"/></svg>对话</button>
     <button id="memos-tab" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M4 3h13v15H4zM7 1v4M14 1v4M7 9h7M7 13h4"/></svg>备忘录<span id="count" hidden></span></button>
     <button id="food-tab" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M2 9h16a8 8 0 0 1-16 0ZM6 17h8M6 6c2-2-2-2 0-4m4 4c2-2-2-2 0-4m4 4c2-2-2-2 0-4"/></svg>吃什么</button>
-    <button id="preferences-tab" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M3 5h14M3 10h14M3 15h14M7 3v4M13 8v4M8 13v4"/></svg>偏好</button>
+    <button id="preferences-tab" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M3 5h14M3 10h14M3 15h14M7 3v4M13 8v4M8 13v4"/></svg>设置</button>
   </nav>
   <main id="chat">
     <section id="empty">
@@ -74,7 +77,11 @@
         <button id="meal-add" class="primary">＋ 添加</button>
       </form>
       <div id="meal-items" role="list" aria-label="餐食选项"></div>
-      <div class="meal-foot"><span>每道菜机会相同 · 自动保存</span><button id="meal-reset">恢复默认</button></div>
+      <div id="meal-status" role="status">点菜名可修改 · 菜单自动保存</div>
+      <div class="meal-foot">
+        <button id="meal-default">设为默认</button>
+        <button id="meal-reset">恢复默认</button>
+      </div>
     </section>
   </main>
   <main id="preferences" hidden>
@@ -88,8 +95,14 @@
       </div>
       <label class="setting">专注免打扰<small>全屏或会议时隐藏桌宠，推迟提醒</small><input type="checkbox" id="quiet"></label>
       <label class="setting">自动找地方歇脚<small>散步时偶尔爬上窗口或坐在任务栏</small><input type="checkbox" id="explore"></label>
-      <label class="setting">四季变化<small id="season-label">根据本机日期更换像素装饰</small><input type="checkbox" id="seasons"></label>
-      <label class="setting">节日彩蛋<small>当天显示节日装饰</small><input type="checkbox" id="holidays"></label>
+      <label class="setting">四季变化<small id="season-label">随季节更换小屋背景和像素装饰</small><input type="checkbox" id="seasons"></label>
+      <div class="setting">
+        <button id="calendar-open" aria-controls="calendar-book">
+          节日彩蛋<small>查看传统节日和二十四节气</small>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg>
+        </button>
+        <input type="checkbox" id="holidays" aria-label="显示节日彩蛋">
+      </div>
       <div class="setting" id="birthday-row"><label for="birth-month">生日彩蛋<small>可选，仅保存在本机</small></label><div>
         <select id="birth-month" aria-label="生日月份"><option value="">不设置</option></select>
         <select id="birth-day" aria-label="生日日期" hidden></select>
@@ -99,6 +112,21 @@
       <p>滑块越靠右，动作越常出现。调到 0 可从随机动作中移除。</p>
       <div id="sliders"></div>
       <div class="setting"><small id="weights-note" role="status"></small><button id="reset-weights">恢复均等</button></div>
+    </section>
+    <section id="calendar-book" hidden aria-label="节日节气图鉴">
+      <div class="calendar-heading"><h2>节日彩蛋</h2><button id="calendar-back">返回日常陪伴</button></div>
+      <div class="calendar-tools">
+        <div class="calendar-years">
+          <button id="calendar-prev" aria-label="上一年"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg></button>
+          <select id="calendar-year" aria-label="公历年份"></select>
+          <button id="calendar-next" aria-label="下一年"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>
+        </div>
+        <div class="calendar-groups">
+          <button id="festival-list-tab" aria-pressed="true">传统节日</button>
+          <button id="term-list-tab" aria-pressed="false">二十四节气</button>
+        </div>
+      </div>
+      <ol id="calendar-grid" tabindex="0" aria-label="节日和节气的公历日期"></ol>
     </section>
   </main>
   <div id="error" role="alert" hidden></div>

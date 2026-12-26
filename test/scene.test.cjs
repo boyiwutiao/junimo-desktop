@@ -75,6 +75,22 @@ test('disabled window and meeting detection launches no process',t=>{
   f.stop();
 });
 
+test('taskbar cover reports preserve the foreground and stop with the Windows watcher',t=>{
+  let covered=0;
+  const {starts,changes,stop}=fixture(t,{petHandle:12345,onTaskbarCover:()=>covered++});
+  const child=starts[0];
+  assert.equal(child.args[3],'12345');
+  const sample=frameLine(codex,cottage,codex);
+  child.stdout.write(sample+'\ntaskbar-covered\n'+sample+'\n');
+  assert.equal(covered,1);
+  assert.deepEqual(changes,[parseScene(sample)]);
+  child.stdout.write('taskbar-covered extra\ntaskbar-covered\n');
+  assert.equal(covered,2);
+  stop();
+  child.stdout.write('taskbar-covered\n');
+  assert.equal(covered,2);
+});
+
 test('the window-only sensor receives explicit opt out of meeting checks, deduplicates and stops',t=>{
   const {starts,changes,stop,tick}=fixture(t,{monitorQuiet:false});
   const child=starts[0];

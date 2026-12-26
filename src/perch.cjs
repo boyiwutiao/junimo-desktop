@@ -1,5 +1,6 @@
 'use strict';
 const {bodyHeight}=require('./placement.cjs');
+const {durations}=require('./poses.js');
 const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
 
 // All positions here are screen DIP. Only clear space above a window can be used.
@@ -8,7 +9,10 @@ function destination(kind,pet,area,win) {
   const right=area.x+area.width-w, bottom=area.y+area.height-h;
   if (right<area.x || bottom<area.y) return null;
   const x=clamp(pet.x,area.x,right);
-  if(kind==='sit')return {x,y:bottom+Math.min(area.bottomBar||0,Math.round(h*3/37))};
+  if(kind==='sit'){
+    // The seat ends above the three rows of swinging legs.
+    return {x,y:bottom+Math.min(area.bottomBar||0,Math.round(h*3/37))};
+  }
   const scale=area.scaleFactor||1;
   if(kind!=='climb'||!win || Math.round((win.y-area.y)*scale)<bodyHeight(pet,scale) ||
       win.y>area.y+area.height-10) return null;
@@ -35,8 +39,14 @@ function route(kind,pet,area,win) {
     legs.push({x,y,pose,ms:Math.max(120,ms),from:{x:from.x,y:from.y}});
     from={x,y};
   };
-  if(kind==='sit') add(end.x,end.y,'approach');
-  else {
+  if(kind==='sit') {
+    // Touch down at the work-area edge. Only the seated pose can let its
+    // legs hang below it, after the taskbar layer has been raised.
+    const floor=area.y+area.height-pet.height;
+    from={x:pet.x,y:Math.min(pet.y,floor)};
+    add(end.x,floor,'approach');
+    add(end.x,floor,'settle',durations.settle);
+  } else {
     // Interpolate the feet in desktop coordinates, even as the canvas reaches
     // the work area's top and the rest of the movement becomes an inner lift.
     const top=end.y-end.lift;
@@ -80,7 +90,17 @@ function createPerch({read,move,pose,finish,now=()=>performance.now(),schedule=s
       return;
     }
     s.last=at;
-    const leg=s.legs[s.index];
+    let leg=s.legs[s.index];
+    if(leg && s.kind==='sit' && s.legs.at(-1).y!==area.y+area.height-pet.height)return stop();
+    if(leg?.pose==='settle'){
+      // The renderer animates one bounce in place. Neither travel time nor
+      // this landing counts against the subsequent 10/18-second rest.
+      if(s.pose!=='settle')s.since=at;
+      if(at-s.since>=leg.ms){
+        s.since=at;
+        leg=s.legs[++s.index];
+      }
+    }
     const elapsed=at-s.since;
     const action=leg?leg.pose:s.kind==='sit'?'sit':'stand';
     const render=(x,y,lift=0)=>{
@@ -113,7 +133,7 @@ function createPerch({read,move,pose,finish,now=()=>performance.now(),schedule=s
     }
     if(s===active)timer=schedule(step,leg?32:200);
   }
-  return {start,stop,get active(){return !!active;},get kind(){return active?.kind;},
+  return {start,stop,get active(){return !!active;},get seated(){return active?.pose==='sit';},get kind(){return active?.kind;},
     get manual(){return !!active?.manual;},get lift(){return active?.lift||0;}};
 }
 module.exports={destination,route,createPerch};

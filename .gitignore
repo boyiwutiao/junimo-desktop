@@ -19,3 +19,5 @@ memos.json
 memos.json.*.tmp
 meals.json
 meals.json.*.tmp
+meal-defaults.json
+meal-defaults.json.*.tmp

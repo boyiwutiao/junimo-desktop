@@ -1,11 +1,27 @@
 'use strict';
 
 const JunimoCalendar = (() => {
+  const node=typeof window==='undefined';
+  const dates=node?require('./calendar-data.js'):window.JunimoDates || {};
+  const festivals=node?require('./festival-art.js'):window.JunimoFestivalArt;
+  const terms=node?require('./term-art.js'):window.JunimoTermArt;
+  const festivalNames={
+    laba:'腊八节',littleNorth:'北方小年',littleSouth:'南方小年',eve:'除夕',springFestival:'春节',
+    lantern:'元宵节',longtaitou:'龙抬头',shangsi:'上巳节',hanshi:'寒食节',qingming:'清明节',
+    dragonBoat:'端午节',qixi:'七夕节',zhongyuan:'中元节',midAutumn:'中秋节',
+    chongyang:'重阳节',hanyi:'寒衣节',xiayuan:'下元节',dongzhi:'冬至节'
+  };
+  const termActions=[
+    'daze','nap','hop','daze','hop','wave','daze','wave',
+    'apple','wave','dance','spin','wave','apple','apple','daze',
+    'daze','spin','wave','daze','apple','nap','roll','apple'
+  ];
   // Local calendar dates, independent of the machine's UTC offset.
   const seasons = ['winter','spring','summer','autumn'];
   const fixed = {'01-01':'newYear','02-14':'valentine','10-31':'halloween','12-25':'christmas'};
   const lunar = {'1-1':'springFestival','1-15':'lantern','5-5':'dragonBoat','8-15':'midAutumn'};
   const themes = {
+    ...festivals?.themes,
     spring:['春日花瓣','hop'], summer:['夏日蝴蝶','dance'],
     autumn:['秋日红叶','apple'], winter:['冬日雪花','nap'],
     newYear:['元旦烟花','spin'], springFestival:['春节红灯笼','dance'],
@@ -14,6 +30,26 @@ const JunimoCalendar = (() => {
     halloween:['万圣节南瓜','spin'], christmas:['圣诞树','dance'],
     birthday:['生日蛋糕','dance']
   };
+  const termKeys=(terms?.names || []).map((name,i)=>{
+    const key='term'+i;
+    themes[key]=[name,termActions[i]];
+    return key;
+  });
+  function entries(year,group){
+    const data=dates[year];
+    if(!data)return [];
+    const [days,events]=data;
+    function entry(key,name,month,day){
+      const [label,action]=themes[key];
+      return {key,name,label,action,month,day};
+    }
+    if(group==='terms')return days.map((day,i)=>entry(termKeys[i],terms.names[i],1+Math.floor(i/2),day));
+    if(group!=='festivals')return [];
+    return Object.entries(events).flatMap(([stamp,keys])=>{
+      const [month,day]=stamp.split('-').map(Number);
+      return keys.map(key=>entry(key,festivalNames[key],month,day));
+    });
+  }
 
   function validBirthday(value) {
     if (value==='') return true;
@@ -22,19 +58,9 @@ const JunimoCalendar = (() => {
     return day>0 && day<=[0,31,29,31,30,31,30,31,31,30,31,30,31][month];
   }
 
-  // Some ICU versions shift the first lunar month by one day in these years.
-  // Hong Kong Observatory Gregorian-Lunar Calendar Conversion Tables:
-  // https://www.hko.gov.hk/en/gts/time/calendar/pdf/files/2027e.pdf
-  // https://www.hko.gov.hk/en/gts/time/calendar/pdf/files/2030e.pdf
-  const firstMonths = {2027:6,2030:3};
+  // Keep the original four lunar holidays outside the offline table's range.
   let formatter;
   function lunarHoliday(year,month,day) {
-    const first = firstMonths[year];
-    if (first && month<=2) {
-      if (month===2 && day===first) return 'springFestival';
-      if (month===2 && day===first+14) return 'lantern';
-      return null;
-    }
     // In reduced ICU builds, keep the Gregorian decorations available.
     if (formatter===undefined) {
       try {
@@ -56,11 +82,30 @@ const JunimoCalendar = (() => {
     const month=date.getMonth()+1, day=date.getDate();
     const stamp=String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
     const season=enabled ? seasons[Math.floor(month%12/3)] : null;
-    const holiday=!holidays ? null : birthday===stamp ? 'birthday'
-      : lunarHoliday(date.getFullYear(),month,day) || fixed[stamp] || null;
-    const key=holiday || season;
-    const [label,action]=themes[key] || ['',null];
-    return {season,holiday,key,label,action};
+    const year=date.getFullYear();
+    const [days,events]=dates[year] || [];
+    const index=holidays && days ? days.findIndex((d,i)=>d===day && Math.floor(i/2)===month-1) : -1;
+    const term=terms?.names[index] || null;
+    const keys=[];
+    if (holidays) {
+      if(birthday===stamp)keys.push('birthday');
+      if(events)keys.push(...(events[stamp] || []));
+      else {
+        const fallback=lunarHoliday(year,month,day);
+        if(fallback)keys.push(fallback);
+      }
+      if(fixed[stamp])keys.push(fixed[stamp]);
+    }
+    const holiday=keys[0] || null;
+    if(term)keys.push(termKeys[index]);
+    const key=keys[0] || season;
+    const [primary,action]=themes[key] || ['',null];
+    // Qingming and Dongzhi have both a festival and a solar-term motif.
+    // Show both drawings without listing the same name twice.
+    const labels=keys.map(k=>themes[k][0]);
+    if(term && labels.some(label=>label.startsWith(term+'节')))labels.pop();
+    const label=labels.join(' · ') || primary;
+    return {season,holiday,term,key,label,action,keys:holiday==='birthday'?['birthday']:keys};
   }
 
   // Original tiny motifs on the same logical grid as the pet. Each cell is
@@ -88,7 +133,8 @@ const JunimoCalendar = (() => {
   };
 
   function draw(ctx,info,elapsedMs=0,width=ctx.canvas.width,height=ctx.canvas.height,progress=null) {
-    const key=info?.key;
+    const keys=info?.keys;
+    const key=keys?.length>1 ? keys[Math.floor(elapsedMs/4800)%keys.length] : info?.key;
     if (!Object.hasOwn(themes,key) || !(width>=20 && height>=37)) return false;
     const frame=Math.floor(elapsedMs/150)%32;
     const phase=frame*Math.PI/16;
@@ -108,7 +154,12 @@ const JunimoCalendar = (() => {
         for (let i=0;i<row.length;i++) if (row[i]!=='.') put(x+i,y+j,row[i]);
       });
     };
-    if (key==='newYear') {
+    const termIndex=termKeys.indexOf(key);
+    if (termIndex>=0) {
+      terms.draw(termIndex,frame,stamp,put);
+    } else if (festivals && Object.hasOwn(festivals.themes,key)) {
+      festivals.draw(key,frame,stamp,put);
+    } else if (key==='newYear') {
       const burst=frame%8, cx=frame%16<8 ? 7 : 12;
       if (burst<2) {
         put(cx,9-burst*3,'W');
@@ -153,7 +204,7 @@ const JunimoCalendar = (() => {
     ctx.fillStyle=previous;
     return true;
   }
-  return {describe,validBirthday,draw};
+  return {describe,validBirthday,draw,entries};
 })();
 if (typeof window!=='undefined') window.JunimoCalendar=JunimoCalendar;
 if (typeof module!=='undefined' && module.exports) module.exports=JunimoCalendar;

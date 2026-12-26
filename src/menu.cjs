@@ -24,7 +24,7 @@ module.exports = function buildMenu({visible, prefs, login, states, actions, lin
     item('和祝尼魔说话…', actions.chat),
     item('备忘录…', actions.memos),
     item('今天吃什么…', actions.food),
-    item('陪伴偏好与动作频率…',actions.preferences),
+    item('设置…',actions.preferences),
     { label:'找个地方歇脚', submenu:[
       {...item('爬上窗口',()=>actions.visit('climb')),enabled:climb && canMove},
       {...item(closed?'打开并爬上祝尼魔小屋':'爬上祝尼魔小屋',actions.climbCottage),enabled:(closed || cottageClimb) && canMove},

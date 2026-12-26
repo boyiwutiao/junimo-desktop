@@ -4,9 +4,14 @@ function wireMeals(request,report,celebrate) {
   const el=id=>document.getElementById('meal-'+id);
   const wheel=el('wheel'), canvas=document.getElementById('food-canvas');
   const spin=el('spin'), editor=el('editor'), game=el('game'), list=el('items');
-  const input=el('name'), reset=el('reset'), result=el('result');
+  const input=el('name'), status=el('status'), result=el('result');
+  const hint=status.textContent;
+  const menus={
+    default:['确认设置','将当前菜单存为个人默认，覆盖上次设置？','已将当前菜单设为默认'],
+    reset:['确认恢复','用默认菜单替换当前菜单？','已恢复默认菜单']
+  };
   const circle=2*Math.PI;
-  let items=null, busy=false, angle=0, winner=-1, confirming, loading;
+  let items=null, busy=false, angle=0, winner=-1, confirming, timer, loading, editing;
   function draw(){
     if(items?.length && canvas.clientWidth>0)
       window.FoodWheel.draw(canvas,items,angle,winner);
@@ -15,14 +20,56 @@ function wireMeals(request,report,celebrate) {
     spin.disabled=busy || !items;
     wheel.disabled=busy || !items?.length;
     el('edit').disabled=busy || !items;
-    reset.disabled=el('back').disabled=busy;
-    el('add').disabled=busy || !input.value.trim() || items?.length>=24;
+    const locked=busy || !!editing;
+    el('back').disabled=el('reset').disabled=locked;
+    el('default').disabled=locked || !items?.length;
+    input.disabled=locked || items?.length>=24;
+    el('add').disabled=input.disabled || !input.value.trim();
     list.inert=busy;
+    for(const row of list.children)row.inert=!!editing && row!==editing;
   }
-  function cancelReset(){
-    clearTimeout(confirming);
+  function clearStatus(){
+    clearTimeout(timer);
+    if(confirming)confirming.button.textContent=confirming.label;
     confirming=null;
-    reset.textContent='恢复默认';
+    status.textContent=hint;
+  }
+  function rename(row,name,index){
+    if(busy || editing)return;
+    clearStatus();
+    editing=row;
+    status.textContent='回车保存 · Esc 取消 · 最多 12 个字符';
+    const field=document.createElement('input');
+    field.id='meal-rename-field';
+    field.setAttribute('aria-label','修改第 '+(index+1)+' 道菜的菜名');
+    field.maxLength=input.maxLength;
+    field.spellcheck=false;
+    field.value=name;
+    const save=document.createElement('button'), cancel=document.createElement('button');
+    save.textContent='保存';
+    save.className='primary';
+    cancel.textContent='取消';
+    save.onclick=()=>change('rename',{oldName:name,newName:field.value});
+    cancel.onclick=()=>{
+      if(busy)return;
+      editing=null;
+      clearStatus();
+      document.getElementById('error').hidden=true;
+      renderList();
+      list.children[index].querySelector('.meal-rename').focus();
+    };
+    field.onkeydown=e=>{
+      if(e.isComposing || e.keyCode===229)return;
+      if(e.key==='Enter' || e.key==='Escape'){
+        e.preventDefault();
+        (e.key==='Enter'?save:cancel).click();
+      }
+    };
+    row.classList.add('meal-row-edit');
+    row.replaceChildren(row.firstChild,field,save,cancel);
+    controls();
+    field.focus();
+    field.select();
   }
   function view(){
     const n=items.length;
@@ -35,48 +82,71 @@ function wireMeals(request,report,celebrate) {
     wheel.title='点击转盘开始';
     wheel.dataset.winner='';
     wheel.setAttribute('aria-label','转动餐食转盘，共 '+n+' 道菜');
-    input.disabled=n>=24;
     input.placeholder=n>=24?'已满 24 道，移除后可添加':'想吃什么就加进来';
+    renderList();
+    draw();
+  }
+  function renderList(){
+    const top=list.scrollTop;
     list.replaceChildren();
-    if(!n)list.append(Object.assign(document.createElement('p'),{textContent:'还没有菜品，添加一道或恢复默认菜单。'}));
+    if(!items.length)list.append(Object.assign(document.createElement('p'),{textContent:'还没有菜品，添加一道或恢复默认菜单。'}));
     items.forEach((name,index)=>{
       const row=document.createElement('div');
       row.setAttribute('role','listitem');
       const number=document.createElement('span'), text=document.createElement('span');
       number.textContent=String(index+1).padStart(2,'0');
       text.textContent=name;
+      const editName=document.createElement('button'), label=document.createElement('span');
+      editName.className='meal-rename';
+      label.textContent='修改';
+      editName.append(text,label);
+      editName.setAttribute('aria-label','修改'+name);
+      editName.onclick=()=>rename(row,name,index);
       const remove=document.createElement('button');
+      remove.className='meal-remove';
       remove.textContent='×';
       remove.title='移除'+name;
       remove.setAttribute('aria-label',remove.title);
       remove.onclick=()=>change('remove',name);
-      row.append(number,text,remove);
+      row.append(number,editName,remove);
       list.append(row);
     });
+    list.scrollTop=top;
     controls();
-    draw();
   }
-  async function change(type,name){
+  async function change(type,data){
     if(busy)return;
+    const index=type==='rename'?items.indexOf(data.oldName):-1;
     busy=true;
-    cancelReset();
+    clearStatus();
     controls();
     try {
-      items=await request('meal-'+type,name);
+      items=await request('meal-'+type,data);
+      editing=null;
+      document.getElementById('error').hidden=true;
       angle=0;
       winner=-1;
       if(type==='add' || type==='reset')input.value='';
       view();
-      if(type==='add'){
-        list.scrollTop=list.scrollHeight;
-        input.focus();
+      if(menus[type] || type==='rename'){
+        status.textContent=menus[type]?.[2] || '菜名已保存';
+        timer=setTimeout(clearStatus,3000);
       }
-    }catch(e){report(e);}
-    finally{busy=false;controls();}
+      if(type==='add')list.scrollTop=list.scrollHeight;
+    }catch(e){
+      report(e);
+      if(editing)status.textContent='请修改后再保存，或按 Esc 取消';
+    }finally{
+      busy=false;
+      controls();
+      if(type==='add')input.focus();
+      if(editing)el('rename-field').focus();
+      else if(index>=0)list.children[index]?.querySelector('.meal-rename').focus({preventScroll:true});
+    }
   }
   function edit(on){
-    if(busy)return;
-    cancelReset();
+    if(busy || editing)return;
+    clearStatus();
     editor.hidden=!on;
     game.hidden=on;
     if(on)input.focus();
@@ -127,16 +197,22 @@ function wireMeals(request,report,celebrate) {
   el('edit').onclick=()=>edit(true);
   el('back').onclick=()=>edit(false);
   spin.onclick=wheel.onclick=turn;
-  input.oninput=()=>{cancelReset();controls();};
+  input.oninput=()=>{clearStatus();controls();};
   el('form').onsubmit=e=>{
     e.preventDefault();
     if(!el('add').disabled)change('add',input.value);
   };
-  reset.onclick=()=>{
-    if(confirming){change('reset');return;}
-    reset.textContent='确认恢复';
-    confirming=setTimeout(cancelReset,4000);
-  };
+  for(const [type,[confirm,prompt]] of Object.entries(menus)){
+    const button=el(type);
+    button.onclick=()=>{
+      if(confirming?.button===button){change(type);return;}
+      clearStatus();
+      confirming={button,label:button.textContent};
+      button.textContent=confirm;
+      status.textContent=prompt;
+      timer=setTimeout(clearStatus,5000);
+    };
+  }
   new ResizeObserver(draw).observe(canvas);
   controls();
   return async()=>{

@@ -77,7 +77,8 @@ module.exports=async({pet,daily,option,js,capture,cottage,pointer})=>{
   await settled('cottage','New cottage');
   const panel=cottage.panel;
   assert(visit('爬上祝尼魔小屋').enabled);
-  assert(visit('爬上窗口').enabled);
+  panel.focus();
+  await until(()=>visit('爬上窗口').enabled,'foreground window after cottage focus');
   const edge=surroundings('cottage').win;
   const [x,y]=panel.getPosition();
   panel.setPosition(x,y+area.y+bodyHeight(rect)-edge.y);
@@ -108,4 +109,30 @@ module.exports=async({pet,daily,option,js,capture,cottage,pointer})=>{
   panel.minimize();
   await until(()=>!perch.active,'minimized cottage');
   console.log('Native cottage selection, following, minimum gap, dragging and minimizing OK');
+  visit('坐在任务栏').click();
+  assert(pet.isAlwaysOnTop(),'temporary topmost during approach');
+  await until(async()=>await action()==='settle','bounce before seating');
+  assert(!perch.seated);
+  assert(Math.abs(pet.getBounds().y+rect.height-area.y-area.height)<=1);
+  await until(async()=>await action()==='sit','taskbar seat');
+  panel.restore();
+  panel.show();
+  panel.focus();
+  await until(()=>panel.isVisible() && !panel.isMinimized(),'ordinary window restored');
+  // Sample a complete leg swing across foreground and minimize transitions.
+  for(let i=0;i<13;i++){
+    if(i===5)panel.minimize();
+    if(i===9){panel.restore();panel.focus();}
+    await wait(150);
+    const {area,pet:rect}=surroundings();
+    const {last,dpr}=await pixels();
+    const overhang=last-(area.y+area.height-rect.y)*dpr;
+    const legs=Math.min(area.bottomBar,Math.round(rect.height*3/37))*dpr;
+    assert.equal(await action(),'sit');
+    assert(pet.isAlwaysOnTop());
+    assert(Math.abs(overhang-legs)<=1,'feet must hang below the ledge');
+  }
+  visit('回到桌面').click();
+  assert(!pet.isAlwaysOnTop(),'release restores original topmost preference');
+  console.log('Sitting, swinging feet, window focus changes and topmost restoration OK');
 };

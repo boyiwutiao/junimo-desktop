@@ -159,7 +159,9 @@ function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke,s
         case 'list': return memos.list();
         case 'meal-list': return meals.list();
         case 'meal-add': return meals.add(data);
+        case 'meal-rename': return meals.rename(data?.oldName,data?.newName);
         case 'meal-remove': return meals.remove(data);
+        case 'meal-default': return meals.saveDefault();
         case 'meal-reset': return meals.reset();
         case 'meal-spin': return meals.spin();
         case 'meal-done':

@@ -122,7 +122,10 @@ const perch=createPerch({
   read:surroundings,move:(x,y)=>pet.setPosition(x,y),
   pose:(pose,lift=0)=>{
     if(quitting || pet.isDestroyed())return;
-    if(pose==='sit' && surroundings().area.bottomBar>0)pet.setAlwaysOnTop(true,'pop-up-menu');
+    if(pose==='sit'){
+      pet.setAlwaysOnTop(true,surroundings().area.bottomBar>0?'pop-up-menu':'floating');
+      pet.moveTop();
+    }
     if(!pose)pet.setAlwaysOnTop(prefs.onTop,'floating');
     send({type:'perch',pose,lift});
   },
@@ -151,7 +154,8 @@ function visit(kind,manual=true,target='window'){
   perch.stop();
   stroll.stop();
   if(!perch.start(kind,manual,target)){stroll.refresh();return false;}
-  if(kind==='climb')pet.setAlwaysOnTop(true,'floating');
+  // Keep the approach above ordinary windows, then use the seat's own level.
+  if(!perch.seated)pet.setAlwaysOnTop(true,'floating');
   pet.moveTop();
   nextVisit=Date.now()+60000;
   return true;
@@ -250,7 +254,15 @@ function watchScene(){
   // Wait for the first desktop sample before showing a pet or overdue memo
   // over a presentation. A slow or missing helper must not block startup.
   if(!stopWatch && prefs.daily.quiet)initialSceneTimer=setTimeout(()=>updateScene({}),1500);
-  stopWatch=require('./scene.cjs').watchScene(updateScene,{monitorQuiet:prefs.daily.quiet});
+  stopWatch=require('./scene.cjs').watchScene(updateScene,{
+    monitorQuiet:prefs.daily.quiet,
+    petHandle:pet.getNativeWindowHandle().readUInt32LE(),
+    onTaskbarCover(){
+      // Do not take focus away from the app the user has just opened.
+      if(!quitting && perch.seated && !menuOpen && !drag && !quiet &&
+          !pet.isDestroyed() && pet.isVisible())pet.moveTop();
+    }
+  });
 }
 function currentSettings(){return {daily:prefs.daily,calendar:today};}
 function applyDaily(change={}) {
@@ -267,7 +279,7 @@ function applyDaily(change={}) {
 function dailyTick(now=Date.now(),away=powerMonitor.getSystemIdleTime()) {
   if (locked || suspended || quitting)return;
   const info=calendar.describe(new Date(now),prefs.daily);
-  if(info.key!==today.key) {
+  if(info.key!==today.key || info.label!==today.label || info.season!==today.season) {
     today=info;
     send({type:'daily',...currentSettings()});
     cottage.daily(currentSettings());
@@ -342,7 +354,8 @@ function menu() {
   return makeMenu({visible: pet.isVisible(), prefs, login, link:codex.state, states: manifest.states,
     climb:canClimb(), cottageClimb:canClimb('cottage'), codexClimb:canClimb('codex'),
     closed, clearance, seated:perch.active,quiet,theme:today.label, actions: {
-    preferences:()=>openPanel('preferences'), visit, climbCottage, leave:()=>perch.stop(),daily:applyDaily,
+    preferences:()=>openPanel('preferences'),
+    visit, climbCottage, leave:()=>perch.stop(),daily:applyDaily,
     visibility, chat:()=>openPanel('chat'), memos:()=>openPanel('memos'), food:()=>openPanel('food'),
     codex(value) { prefs.codex = value; codex.update(value,prefs.typing); save(); },
     typing(value) { prefs.typing = value; codex.update(prefs.codex,value); save(); },
@@ -364,7 +377,7 @@ function menu() {
     bubbles(value) { prefs.bubbles = value; send({type:'bubbles',value}); save(); },
     wander(value) { prefs.wander = value; if(!value)perch.stop(); stroll.refresh(); save(); },
     pause(value) { prefs.paused = value; if(value)perch.stop(); stroll.refresh(); send({type:'pause',value}); save(); },
-    top(value) { prefs.onTop = value; pet.setAlwaysOnTop(value,'floating'); save(); },
+    top(value) { prefs.onTop = value; if(!perch.seated)pet.setAlwaysOnTop(value,'floating'); save(); },
     through(value) {
       prefs.through = value;
       drag = null; over = false;
@@ -420,6 +433,8 @@ function fail(err) {
   const msg = String(err?.stack || err);
   if (quitting) return;
   console.error(msg);
+  quitting=true;
+  if(ready)perch.stop();
   if (!smoke) dialog.showErrorBox('祝尼魔启动失败', msg);
   app.exit(1);
 }
