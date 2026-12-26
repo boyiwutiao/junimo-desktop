@@ -6,7 +6,7 @@ const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const { signal } = require('./signals.cjs');
 const colors = require('../assets/palettes.json');
-module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer, inspect, rest}) => {
+module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer, inspect, rest,daily}) => {
   const js = code => pet.webContents.executeJavaScript(code);
   const state = () => js('junimo.state');
   const expected = async (key, timeout=1500) => {
@@ -27,6 +27,15 @@ module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer,
   const autoWalk = () => option('待机随机走动').click();
   assert(option('待机随机走动').checked);
   autoWalk();
+  if(process.argv.includes('--check-food')) {
+    return require('./check-food.cjs')({option,cottage,capture});
+  }
+  if(process.argv.includes('--check-perch')) {
+    return require('./check-perch.cjs')({pet,daily,option,js,capture,cottage,inspect,pointer});
+  }
+  if(process.argv.includes('--check-daily')) {
+    return require('./check-daily.cjs')({pet,daily,openPanel,option,js,capture,cottage,inspect,pointer});
+  }
   if (!require('electron').app.isPackaged && process.argv.includes('--check-alpha')) {
     return require('../tools/alpha-check.cjs')({pet, option, send});
   }

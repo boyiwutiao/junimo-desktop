@@ -3,7 +3,7 @@
 async function start() {
   const host = window.desktop;
   const canvas = document.querySelector('canvas');
-  const { manifest, pictures, paused, passthrough, palettes, color, nativeAlpha, motion, bubbles } = await host.config();
+  const { manifest, pictures, paused, passthrough, palettes, color, nativeAlpha, motion, bubbles, daily, calendar } = await host.config();
   const images = new Map();
   await Promise.all(Object.entries(pictures).map(async ([file, url]) => {
     const image = new Image();
@@ -13,6 +13,7 @@ async function start() {
   }));
 
   const painter = new PetPainter(canvas, nativeAlpha ? host.shape : null, {motion, bubbles, onRun:host.run});
+  painter.daily(daily,calendar);
   const strokes = new HeadStrokes();
   let through = passthrough;
   let over = false, press = null, clickTimer, lastActivity = 0;
@@ -148,7 +149,7 @@ async function start() {
     }
     if (over && !frozen && !e.buttons && machine.state === 'HOVER' &&
         !['land','carry'].includes(canvas.dataset.action)) {
-      if (strokes.move(e.clientX*20/canvas.clientWidth,e.clientY*37/canvas.clientHeight,now)) {
+      if (strokes.move(e.clientX*20/canvas.clientWidth,(e.clientY-painter.perchOffset)*37/canvas.clientHeight,now)) {
         cancelClick();
         painter.react('pet',thankWithHeart ? images.get(manifest.states.SUCCESS_HEART.file) : null);
         thankWithHeart = !thankWithHeart;
@@ -202,6 +203,8 @@ async function start() {
   }
   host.action(message => {
     switch (message.type) {
+      case 'daily': painter.daily(message.daily,message.calendar); break;
+      case 'perch': painter.perch(message.pose,message.lift); break;
       case 'set': setState(message.state); break;
       case 'reply': reply(message.action,message.file,message.direction); break;
       case 'hidden': painter.setHidden(message.value); break;

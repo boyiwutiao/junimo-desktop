@@ -206,14 +206,16 @@ function wireMemos() {
     catch(err) {report(err);}
   };
 }
+let openMeals;
 function page(name) {
-  const chat=name==='chat';
-  $('#chat').hidden=!chat;
-  $('#memos').hidden=chat;
-  $('#chat-tab').setAttribute('aria-pressed',String(chat));
-  $('#memos-tab').setAttribute('aria-pressed',String(!chat));
-  if (chat) input.focus();
-  else refresh();
+  document.body.dataset.page=name;
+  for(const k of ['chat','memos','food','preferences']){
+    $('#'+k).hidden=name!==k;
+    $('#'+k+'-tab').setAttribute('aria-pressed',String(name===k));
+  }
+  if (name==='chat') input.focus();
+  if (name==='memos') refresh();
+  if (name==='food') openMeals();
 }
 async function start() {
   config=await request('init');
@@ -226,7 +228,11 @@ async function start() {
   painter=new PetPainter($('canvas'),null,{motion:'auto',bubbles:'auto'});
   tint(config.tint);
   painter.setSprite('SLEEP',images.get('09_sleep.png'),'float');
+  const prefs=wirePreferences(config,request,report);
+  openMeals=wireMeals(request,report,()=>animate({action:'apple',file:'04_smile.png'}));
+  painter.daily(config.daily,config.calendar);
   window.cottage.listen(({type,data})=>{
+    if(type==='daily'){prefs(data);painter.daily(data.daily,data.calendar);}
     if (type==='tint') tint(data);
     if (type==='page') {
       if (data==='memos' && $('#editor').hidden) completed=false;
@@ -236,6 +242,8 @@ async function start() {
   });
   $('#chat-tab').onclick=()=>page('chat');
   $('#memos-tab').onclick=()=>page('memos');
+  $('#food-tab').onclick=()=>page('food');
+  $('#preferences-tab').onclick=()=>page('preferences');
   wireChat();
   wireMemos();
   page(await request('ready'));

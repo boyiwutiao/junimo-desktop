@@ -38,7 +38,7 @@ function near(rect, cursor) {
 
 // Only one timeout exists. While resting, there is no frame loop or cursor polling.
 function createWander({
-  allowed, canRun = allowed, bounds, workArea, cursor, move, pose, random = Math.random,
+  allowed, canRun = allowed, beforeWalk, bounds, workArea, cursor, move, pose, random = Math.random,
   now = () => performance.now(), schedule = setTimeout, cancel = clearTimeout,
   rest = () => 10000 + Math.floor(random() * 10001)
 }) {
@@ -57,6 +57,7 @@ function createWander({
   }
   function walk() {
     timer = undefined;
+    if (beforeWalk && allowed() && !near(bounds(),cursor()) && beforeWalk()) return;
     if (!begin()) refresh();
   }
   function begin(source) {

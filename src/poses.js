@@ -5,7 +5,8 @@
 const JunimoPoses = (() => {
   const durations = {
     nap:4800, apple:3480, treasure:3120, spin:1920, run:1800,
-    pet:1450, carry:1200, land:800, work:1700
+    pet:1450, carry:1200, land:800, work:1700,
+    yawn:2760, roll:2160, daze:3960, sit:1800, climb:960
   };
   const arc = t => 4*t*(1-t);
   function animate(p,name,ms) {
@@ -13,6 +14,52 @@ const JunimoPoses = (() => {
     const edge = Math.min(ms,left);
     const beat = Math.floor(ms/150);
     switch (name) {
+      case 'yawn':
+        if (edge < 150) break;
+        p.model = 'yawn';
+        p.frame = edge < 390 ? 0 : edge < 570 ? 1 : edge < 780 ? 2 : 3;
+        p.sprout = p.frame < 2 ? -1 : beat%4 < 2 ? 0 : 1;
+        p.face = 'closed';
+        p.squat = p.frame === 0;
+        if (p.frame >= 2) p.right = 'hip';
+        break;
+      case 'daze':
+        if (edge < 150) break;
+        p.model = 'daze';
+        // Slow, unfocused glances with a long blink between them.
+        p.frame = ms < 330 ? 0 : ms < 1440 ? 1 : ms < 1710 ? 0 :
+          ms < 3090 ? 2 : ms < 3270 ? 0 : 3;
+        p.face = p.frame ? 'gaze' : 'closed';
+        p.sprout = p.frame === 1 ? -1 : p.frame === 2 ? 1 : 0;
+        p.squat = !p.frame;
+        break;
+      case 'roll':
+        if (edge < 120) break;
+        if (edge < 300) {
+          p.squat = true;
+          p.face = 'closed';
+          p.dx = (ms<left ? -1 : 1)*(edge-120)/180;
+          break;
+        }
+        p.model = 'roll';
+        p.frame = Math.round(8*(ms-300)/1560)%8;
+        p.face = 'closed';
+        p.dx = (ms-300)/780-1;
+        p.lift = 0.45*arc(((ms-300)%390)/390);
+        break;
+      case 'sit':
+        p.model = 'sit';
+        p.frame = Math.floor(ms/150);
+        p.sprout = Math.round(Math.sin(ms*Math.PI*2/durations.sit));
+        p.face = p.frame === 9 ? 'closed' : 'seated';
+        break;
+      case 'climb':
+        p.model = 'climb';
+        p.frame = Math.floor(ms/120);
+        p.face = 'back';
+        p.dx = -0.42*Math.sin(ms*Math.PI*2/durations.climb);
+        p.sprout = Math.round(-2*p.dx);
+        break;
       case 'nap':
         p.face = 'closed';
         p.squat = true;
@@ -118,6 +165,24 @@ const JunimoPoses = (() => {
     ['..G.gGG..','..gGGg...','...g#g...','..#YOOD#.','..#OOOD#.','..#YOOD#.','...#OD#..','....#D#..','.....#...']
   ];
   const book = ['.##YY##.','#CWWWWC#','#CWWWWC#','#CWWWWC#','#CWWWWC#','.######.'];
+  // A tucked diagonal keyframe. Keeping this on the source grid avoids
+  // erasing one-pixel facial features when passing through 45 degrees.
+  const diagonal = [
+    '.....###......','..###STT##.B..','..#BSTBBT##...','.#BBBBBS####..',
+    '#BBBBBBS##T##.','#BBBBBBBSSBT#.','#B##BBBBBBBT#.','#PT#BBBBBBBT##',
+    '#PPBBBBBBBTS##','#BBBBB#BBBSS#.','.#BSSB##BBB#..','..#BBPTBBB##..',
+    '...#BPPBB#....','...######.....'
+  ];
+  const grips = [
+    [[3,5],[2,4],[2,3],[2,2],[3,2]], [[3,6],[2,5],[1,4],[2,3],[3,3]],
+    [[3,6],[2,6],[1,5],[2,4],[3,4]], [[3,7],[2,7],[1,6],[2,5],[3,5]],
+    [[3,7],[2,8],[1,7],[1,6],[2,6]], [[3,7],[2,8],[1,8],[1,7]],
+    [[3,6],[2,7],[1,6],[1,5]], [[3,6],[2,5],[1,4],[1,3],[2,3]]
+  ];
+  const footholds = [
+    [[5,13],[5,14],[4,14]], [[5,13],[4,13],[3,12]],
+    [[4,12],[3,12],[2,11]], [[4,12],[3,13],[2,12]]
+  ];
 
   function drawSpecial(source,p,base) {
     const raised = p.model === 'treasure';
@@ -134,6 +199,51 @@ const JunimoPoses = (() => {
       for (let i=0; i<data.length; i+=20) data.subarray(i,i+20).reverse();
     };
     const f = p.frame;
+    if (p.model === 'sit' || p.model === 'climb') {
+      // Copy only the torso. Resting arms and feet would leave ghost pixels.
+      const sitting = p.model === 'sit';
+      for (let row=0;row<14;row++) {
+        if (sitting && (row===7 || row===8)) continue;
+        const start = row*20+4;
+        data.set(base.subarray(start,start+12),start-(sitting && row>8 ? 40 : 0));
+      }
+      if (sitting) {
+        // The seat stays on row 11, while the feet swing below the edge.
+        points([[3,8],[2,9],[2,10],[1,11],[16,8],[17,9],[17,10],[18,11]]);
+        const swing = [0,1,2,2,1,0,0,-1,-2,-2,-1,0][f];
+        for (const side of [-1,1]) {
+          const hip = side===-1 ? 6 : 13;
+          const kick = swing*side;
+          const ankle = hip+Math.sign(swing);
+          points([[hip,12],[ankle,13],[hip+swing,kick===2 ? 13 : 14]]);
+        }
+      } else {
+        // Back view. Each pull raises the opposite knee.
+        stamp(5,9,['BBBBBBBBBB','BBBBBBBBBB','SBBBBBBBBS']);
+        for (const side of [0,1]) {
+          const phase = (f+side*4)%8;
+          const leg = footholds[phase < 4 ? 0 : phase-4];
+          for (const [x,y] of [...grips[phase],...leg]) put(side ? 19-x : x,y);
+        }
+      }
+      return data;
+    }
+    if (p.model === 'roll') {
+      if (f%2) stamp(3,1,diagonal);
+      else {
+        // Fold the limbs in, keeping the original face, highlights and cheeks.
+        for (let y=0;y<14;y++) data.set(base.subarray(y*20+4,y*20+16),(y+1)*20+4);
+        points([[3,7],[3,8],[16,7],[16,8],[5,14],[14,14]]);
+      }
+      // Rotate by whole quarter turns, preserving the exact palette and alpha.
+      for (let turn=0;turn<Math.floor(f/2);turn++) {
+        const prev = data.slice();
+        for (let y=0;y<14;y++) for (let x=0;x<14;x++) {
+          data[(y+1)*20+3+x]=prev[(14-x)*20+3+y];
+        }
+      }
+      return data;
+    }
     if (p.model === 'nap') {
       // The lower half stays planted while the back rises and falls.
       const y = f===2 ? 2 : 4+f;
@@ -195,7 +305,29 @@ const JunimoPoses = (() => {
     }
 
     data.set(base,offset - (p.model==='carry' ? 40 : 0));
-    if (p.model === 'carry') {
+    if (p.model === 'yawn') {
+      if (f) points([[9,10],[10,10]]);
+      if (f>=2) {
+        points([[9,9],[10,9],[9,11],[10,11]]);
+        put(11,9,'B');
+        points([[6,8],[13,8],[13,9]]);
+      }
+      if (f===3) {
+        points([[8,10],[11,10]]);
+        points([[9,11],[10,11]],'P');
+      }
+    } else if (p.model === 'daze') {
+      if (f) {
+        const glance = f===1 ? -1 : f===2 ? 1 : 0;
+        for (const x of [7,12]) {
+          put(x,9,'B');
+          put(x,10,'B');
+          put(x+glance,8);
+          put(x+glance,9,'T');
+        }
+        put(9,11,'S');
+      }
+    } else if (p.model === 'carry') {
       data.fill(0,offset+12*20);
       const swing = [0,1,2,1,0,-1,-2,-1][f];
       points([[6,12],[6+Math.sign(swing),13],[6+swing,14],

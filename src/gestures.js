@@ -5,7 +5,8 @@
 const JunimoGestures = (() => {
   const poses = typeof window === 'undefined' ? require('./poses.js') : window.JunimoPoses;
   const motions = {auto:'随机小动作', hop:'蹦跳', wave:'挥手', dance:'跳舞',
-    nap:'趴下睡觉', apple:'抱苹果', treasure:'举起宝物', spin:'转圈圈', run:'奔跑', still:'安静待机'};
+    nap:'趴下睡觉', apple:'抱苹果', treasure:'举起宝物', spin:'转圈圈', run:'奔跑',
+    yawn:'打哈欠', roll:'打滚', daze:'发呆', still:'安静待机'};
   const bubbles = {auto:'点击、摸头和任务时显示', interact:'互动和任务时显示', work:'仅任务时显示', off:'始终隐藏', always:'始终显示'};
   const work = new Set(['INPUT','THINKING','LOADING','SUCCESS_HEART','SUCCESS_SMILE','ERROR']);
   function bubbleFor(state, mode) {
@@ -75,6 +76,23 @@ const JunimoGestures = (() => {
       this.item = -1;
       this.reset(mode,0);
     }
+    configure(weights,preferred) {
+      this.weights=weights;
+      this.preferred=preferred;
+    }
+    pick() {
+      const pool=choices.map(name=>({name,weight:this.weights?.[name]??5})).filter(o=>o.weight>0);
+      if (!pool.length) return null;
+      const varied=pool.some(o=>o.weight!==pool[0].weight);
+      let total=0;
+      for (const o of pool) {
+        if(!varied && pool.length>1 && o.name===this.last)o.weight=0;
+        if(o.name===this.preferred && !varied)o.weight*=1.5;
+        total+=o.weight;
+      }
+      let draw=this.random()*total;
+      return pool.find(o=>(draw-=o.weight)<0)?.name || pool.at(-1).name;
+    }
     reset(mode, now, rest = false) {
       this.mode = mode;
       this.current = null;
@@ -83,8 +101,8 @@ const JunimoGestures = (() => {
     sample(now) {
       if (this.mode === 'still' || now < this.start) return poseAt('rest',0);
       if (!this.current) {
-        const options = choices.filter(key => key !== this.last);
-        this.current = this.mode === 'auto' ? options[Math.floor(this.random()*options.length)] : this.mode;
+        this.current = this.mode === 'auto' ? this.pick() : this.mode;
+        if(!this.current) {this.start=now+3000;return poseAt('rest',0);}
         this.last = this.current;
         if (this.current === 'treasure') this.item = (this.item+1)%3;
       }

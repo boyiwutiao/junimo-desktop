@@ -9,6 +9,9 @@ const declined = /(?:(?<!特)别(?!人)|(?<!要)不要|不想|不许|不用|不�
 
 // More specific cues take precedence over greetings and punctuation.
 const rules = [
+  [/哈欠|呵欠|🥱|\byawn\b/u, 'SLEEP', 'yawn'],
+  [/打(?:个|一)?滚|滚一滚|翻滚|\broll\b/u, 'HOVER', 'roll'],
+  [/发呆|放空|发个呆|\bdaydream\b/u, 'INPUT', 'daze'],
   [/难过|伤心|心碎|难受|沮丧|低落|烦恼|好烦|焦虑|压力|委屈|孤单|孤独|害怕|想哭|哭了|生气|失败|\b(?:sad|upset|lonely|angry|stressed|anxious|scared)\b|[😔😞😣😢😭🥺😿😩😡💔🙁☹]/u, 'THINKING', 'pet'],
   [/晚安|睡觉|睡吧|想睡|打盹|[困累]了|(?:好|很|太|有点)(?:困(?!惑|难|扰|境)|累)|累死|休息|^[困累]$|\b(?:sleepy?|nap|tired|good ?night|rest)\b|[😴🥱💤]/u, 'SLEEP', 'nap'],
   [/苹果|饿了|饿不饿|吃饭|\b(?:apples?|hungry)\b|[🍎🍏]/u, 'HOVER', 'apple'],

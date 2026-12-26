@@ -39,7 +39,8 @@ for (const part of ['assets','src','client.cjs','package.json']) {
 }
 fs.copyFileSync(path.join(root,'README.md'), path.join(out,'使用说明.md'));
 fs.mkdirSync(path.join(out,'preview'), {recursive:true});
-for (const file of ['colors.png','gallery.png','actions.gif','adventures.gif','cottage.png','chat.png','memos.png']) {
+for (const file of ['colors.png','gallery.png','actions.gif','adventures.gif','daily.gif',
+  'cottage.png','chat.png','memos.png','preferences.png','weights.png','meal.png','meal-menu.png']) {
   fs.copyFileSync(path.join(root,'preview',file),path.join(out,'preview',file));
 }
 console.log(path.join(out,pkg.productName+'.exe'));

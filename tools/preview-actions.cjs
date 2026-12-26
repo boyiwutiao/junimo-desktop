@@ -180,3 +180,4 @@ const actionCycle = Math.max(...actions.map(name => durations[name])) + 720;
 mkdirSync(preview, { recursive: true });
 writeFileSync(join(preview, 'actions.gif'), makeGif(source, actions, actionCycle, poseAt, 24, 2));
 writeFileSync(join(preview, 'adventures.gif'), makeGif(source, adventures, 4200, adventurePose, 26, 1));
+writeFileSync(join(preview, 'daily.gif'), makeGif(source, ['yawn','roll','daze'], 4200, adventurePose, 20, 2));

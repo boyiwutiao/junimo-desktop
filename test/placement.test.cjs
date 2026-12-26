@@ -1,7 +1,15 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {defaultUnit, sizes, place, size, anchor} = require('../src/placement.cjs');
+const {defaultUnit, sizes, place, size, anchor, bodyHeight} = require('../src/placement.cjs');
+
+test('Standing height uses the 15 body rows at every pet size', () => {
+  const heights = [45,70,105,150,210];
+  assert.deepEqual([...sizes.keys()].map(unit=>bodyHeight(size(unit))),heights);
+  // On a non-exact aspect ratio, use the smaller source-grid scale, like the painter.
+  assert.equal(bodyHeight({width:60,height:173}),45);
+  assert.equal(bodyHeight({width:93,height:111}),45);
+});
 
 test('Default is two thirds of 140×259 and all sizes stay inside a monitor', () => {
   assert.deepEqual(size(defaultUnit),{width:93,height:173});

@@ -6,9 +6,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>祝尼魔小屋</title>
   <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="food.css">
   <script defer src="poses.js"></script>
   <script defer src="gestures.js"></script>
+  <script defer src="calendar.js"></script>
   <script defer src="painter.js"></script>
+  <script defer src="preferences.js"></script>
+  <script defer src="food-wheel.js"></script>
+  <script defer src="food.js"></script>
   <script defer src="panel.js"></script>
 </head>
 <body>
@@ -16,6 +21,8 @@
   <nav aria-label="小屋">
     <button id="chat-tab" aria-pressed="true"><svg viewBox="0 0 20 20"><path d="M3 3h14v11h-6l-5 4v-4H3zM6 7h8M6 10h5"/></svg>对话</button>
     <button id="memos-tab" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M4 3h13v15H4zM7 1v4M14 1v4M7 9h7M7 13h4"/></svg>备忘录<span id="count" hidden></span></button>
+    <button id="food-tab" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M2 9h16a8 8 0 0 1-16 0ZM6 17h8M6 6c2-2-2-2 0-4m4 4c2-2-2-2 0-4m4 4c2-2-2-2 0-4"/></svg>吃什么</button>
+    <button id="preferences-tab" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M3 5h14M3 10h14M3 15h14M7 3v4M13 8v4M8 13v4"/></svg>偏好</button>
   </nav>
   <main id="chat">
     <section id="empty">
@@ -46,6 +53,53 @@
       <div class="shortcuts"><button type="button" id="soon">10 分钟后</button><button type="button" id="tomorrow">明早 9 点</button><button type="button" id="unset">不提醒</button></div>
       <div class="footer-buttons"><button type="button" id="delete" hidden>删除</button><button id="save" class="primary">保存</button></div>
     </form>
+  </main>
+  <main id="food" hidden>
+    <section id="meal-game">
+      <div class="meal-heading">
+        <h1>今天吃什么？</h1>
+        <button id="meal-edit"><svg viewBox="0 0 20 20"><path d="M3 14 14 3l3 3L6 17H3v-3ZM12 5l3 3"/></svg>编辑菜单</button>
+      </div>
+      <div class="wheel-space">
+        <button id="meal-wheel" aria-label="转动餐食转盘" disabled><canvas id="food-canvas" aria-hidden="true"></canvas></button>
+        <p id="meal-empty" hidden>菜单还是空的，先加一道喜欢的菜吧。</p>
+      </div>
+      <div id="meal-caption" aria-live="polite"><span id="meal-prefix"></span><strong id="meal-result"></strong></div>
+      <button class="primary" id="meal-spin" disabled><svg viewBox="0 0 20 20"><path d="M16 8a7 7 0 1 0-1 7M16 3v5h-5"/></svg><span>转一转</span></button>
+    </section>
+    <section id="meal-editor" hidden>
+      <div class="meal-heading"><h2>我的菜单 <small id="meal-total"></small></h2><button id="meal-back">回到转盘</button></div>
+      <form id="meal-form" autocomplete="off">
+        <input id="meal-name" aria-label="新菜名" placeholder="想吃什么就加进来" maxlength="24" spellcheck="false">
+        <button id="meal-add" class="primary">＋ 添加</button>
+      </form>
+      <div id="meal-items" role="list" aria-label="餐食选项"></div>
+      <div class="meal-foot"><span>每道菜机会相同 · 自动保存</span><button id="meal-reset">恢复默认</button></div>
+    </section>
+  </main>
+  <main id="preferences" hidden>
+    <section class="pref-pages">
+      <button id="daily-tab" aria-pressed="true">日常陪伴</button>
+      <button id="weights-tab" aria-pressed="false">动作频率</button>
+    </section>
+    <section class="pref-content" id="daily">
+      <div class="setting"><label for="breakMinutes">久坐提醒<small>离开电脑 5 分钟后重新计时</small></label>
+        <select id="breakMinutes"><option value="0">关闭</option><option value="30">30 分钟</option><option value="45">45 分钟</option><option value="60">60 分钟</option><option value="90">90 分钟</option></select>
+      </div>
+      <label class="setting">专注免打扰<small>全屏或会议时隐藏桌宠，推迟提醒</small><input type="checkbox" id="quiet"></label>
+      <label class="setting">自动找地方歇脚<small>散步时偶尔爬上窗口或坐在任务栏</small><input type="checkbox" id="explore"></label>
+      <label class="setting">四季变化<small id="season-label">根据本机日期更换像素装饰</small><input type="checkbox" id="seasons"></label>
+      <label class="setting">节日彩蛋<small>当天显示节日装饰</small><input type="checkbox" id="holidays"></label>
+      <div class="setting" id="birthday-row"><label for="birth-month">生日彩蛋<small>可选，仅保存在本机</small></label><div>
+        <select id="birth-month" aria-label="生日月份"><option value="">不设置</option></select>
+        <select id="birth-day" aria-label="生日日期" hidden></select>
+      </div></div>
+    </section>
+    <section class="pref-content" id="weights" hidden>
+      <p>滑块越靠右，动作越常出现。调到 0 可从随机动作中移除。</p>
+      <div id="sliders"></div>
+      <div class="setting"><small id="weights-note" role="status"></small><button id="reset-weights">恢复均等</button></div>
+    </section>
   </main>
   <div id="error" role="alert" hidden></div>
 </body>

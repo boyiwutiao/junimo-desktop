@@ -3,31 +3,38 @@
 const {app,BrowserWindow,ipcMain,screen} = require('electron');
 const path = require('node:path');
 const {createMemos} = require('./memos.cjs');
+const {createMeals} = require('./meals.cjs');
 const {replyTo} = require('./replies.cjs');
+const {bodyHeight} = require('./placement.cjs');
 const palettes = require('../assets/palettes.json');
 const manifest = require('../assets/junimo/manifest.json');
 
-function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke,showPanel = !smoke}) {
+function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke,showPanel = !smoke,settings,changeSettings}) {
   const memos = createMemos(app.getPath('userData'));
+  const meals = createMeals(app.getPath('userData'));
   let panel, notice, page = 'chat', timer, dismissTimer, closed = false, pending = [];
+  let stretch=0, showingBreak=false;
   const active = win => win && !win.isDestroyed();
   const send = (win,type,data) => {
     if (active(win) && !win.webContents.isLoadingMainFrame()) win.webContents.send('desk:event',{type,data});
   };
-  function position(width,height) {
+  function position(width,height,clearance=0) {
     const r = pet.getBounds();
     const a = screen.getDisplayMatching(r).workArea;
     const left = r.x-width-16;
     return {
       x:Math.max(a.x,Math.min(left >= a.x ? left : r.x+r.width+16,a.x+a.width-width-12)),
-      y:Math.max(a.y,Math.min(r.y+r.height-height,a.y+a.height-height-12))
+      y:Math.max(a.y,Math.min(Math.max(a.y+clearance,r.y+r.height-height),a.y+a.height-height-12))
     };
   }
   function create(isNotice) {
     const width = isNotice ? 348 : 432;
-    const height = isNotice ? 188 : Math.min(636,screen.getDisplayMatching(pet.getBounds()).workArea.height-64);
+    const petRect=pet.getBounds();
+    const area=screen.getDisplayMatching(petRect).workArea;
+    const clearance=isNotice?0:bodyHeight(petRect)+4;
+    const height = isNotice ? 188 : Math.max(490,Math.min(636,area.height-64-clearance));
     const win = new BrowserWindow({
-      width,height,...position(width,height+(isNotice ? 0 : 38)),useContentSize:true,
+      width,height,...position(width,height+(isNotice ? 0 : 38),clearance),useContentSize:true,
       show:false, title:isNotice ? '祝尼魔提醒' : '祝尼魔小屋', backgroundColor:'#fffaf0',
       autoHideMenuBar:true, icon, resizable:!isNotice, frame:!isNotice,
       alwaysOnTop:isNotice || pet.isAlwaysOnTop(), skipTaskbar:isNotice,
@@ -53,7 +60,7 @@ function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke,s
     win.webContents.focus();
   }
   function open(next='chat') {
-    page = next==='memos' ? 'memos' : 'chat';
+    page = ['memos','preferences','food'].includes(next) ? next : 'chat';
     if (active(panel)) {
       send(panel,'page',page);
       present(panel);
@@ -69,6 +76,7 @@ function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke,s
     if (active(notice)) notice.close();
     notice = null;
     pending = [];
+    showingBreak=false;
   }
   function check() {
     clearTimeout(timer);
@@ -76,18 +84,18 @@ function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke,s
     try {
       const remaining = memos.list().filter(m => !m.done && m.remindAt !== null && m.notifiedAt === null)
         .sort((a,b)=>a.remindAt-b.remindAt);
-      if (!remaining.length) return;
-      const delay = remaining[0].remindAt-Date.now();
-      if (delay>0) {
-        timer = setTimeout(check,Math.min(60000,delay));
+      const delay = remaining.length?remaining[0].remindAt-Date.now():Infinity;
+      if (delay>0 && (!stretch || active(notice))) {
+        if (remaining.length)timer = setTimeout(check,Math.min(60000,delay));
         return;
       }
       if (active(notice)) {
         if (pending.some(m=>m.id===remaining[0].id)) return;
         dismiss();
       }
-      pending = memos.due();
-      if (!pending.length) { timer=setTimeout(check,1000); return; }
+      showingBreak=delay>0 && !!stretch;
+      pending = showingBreak?[]:memos.due();
+      if (!showingBreak && !pending.length) { timer=setTimeout(check,1000); return; }
       const win = notice = create(true);
       win.once('closed', () => {
         if (notice===win) {
@@ -116,23 +124,29 @@ function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke,s
     if (!isPanel && !isNotice) return;
     try {
       if (isNotice) {
-        if (type==='notice') return {items:pending, tint:tint()};
+        if (type==='notice') return {items:pending, tint:tint(),stretch:showingBreak?stretch:0};
         if (type==='shown' && available()) {
           if (!smoke) notice.showInactive();
-          memos.ack(pending.map(m=>m.id));
+          if(showingBreak)stretch=0;
+          else memos.ack(pending.map(m=>m.id));
           send(panel,'refresh');
-          respond({action:'wave',file:manifest.states.NOTIFICATION.file});
+          respond({action:showingBreak?'yawn':'wave',file:manifest.states.NOTIFICATION.file});
           // Schedule the next reminder even when this one stays on screen.
           dismissTimer = setTimeout(() => { dismiss(); check(); },30000);
           check();
           return true;
         }
-        if (type==='open') open('memos');
-        if (['open','dismiss'].includes(type)) { dismiss(); check(); }
+        if (type==='open') open(showingBreak?'preferences':'memos');
+        if (['open','dismiss'].includes(type)) {
+          if (showingBreak)stretch=0;
+          dismiss();
+          check();
+        }
         return;
       }
       switch (type) {
-        case 'init': return {tint:tint(), palettes, images:manifest.images};
+        case 'init': return {tint:tint(), palettes, images:manifest.images,...settings()};
+        case 'preferences': changeSettings(data); return true;
         case 'ready':
           // A second shortcut can change the requested tab during image decoding.
           if (!panel.isVisible() && !panel.isMinimized()) present(panel);
@@ -143,6 +157,14 @@ function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke,s
           return result;
         }
         case 'list': return memos.list();
+        case 'meal-list': return meals.list();
+        case 'meal-add': return meals.add(data);
+        case 'meal-remove': return meals.remove(data);
+        case 'meal-reset': return meals.reset();
+        case 'meal-spin': return meals.spin();
+        case 'meal-done':
+          respond({action:'apple',file:manifest.states.HOVER.file,meal:true});
+          return true;
         case 'save': {
           if (typeof data?.text==='string' && data.text.length>4000) throw new Error('备忘录最多 4000 个字符。');
           const saved=memos.save(data);
@@ -159,6 +181,13 @@ function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke,s
   });
   return {
     open,check,
+    daily:data=>send(panel,'daily',data),
+    stretch(minutes){
+      if (!minutes && !stretch && !showingBreak) return;
+      stretch=minutes;
+      if(!minutes && showingBreak)dismiss();
+      check();
+    },
     tint:key => send(panel,'tint',key),
     sleep() { clearTimeout(timer); dismiss(); },
     close() { closed=true; clearTimeout(timer); dismiss(); ipcMain.removeHandler('desk:request'); },

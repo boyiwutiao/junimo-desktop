@@ -73,6 +73,48 @@ function rig(unit = 7, dpr = 1, config = {motion:'still', bubbles:'always'}) {
   };
 }
 
+test('mini pet fits a 150px Codex gap at 200%, including a whole smaller balloon',()=>{
+  const r=rig(3,2,{motion:'still',bubbles:'auto'});
+  r.set('SLEEP');
+  r.painter.perch('stand',36);
+  assert.equal(r.painter.perchOffset,-30);
+  assert.deepEqual(r.calls[0].slice(5),[60,108,90]);
+  r.set('THINKING');
+  r.tick(330);
+  const balloon=r.calls.find(c=>c[2]===16);
+  assert.equal(balloon[6],48);
+  assert.ok(balloon[5]>=0 && balloon[5]+balloon[7]<60);
+  assert.equal(r.poses.at(-1).model,'work');
+  assert.deepEqual(r.calls.find(c=>c[2]===18).slice(5),[60,108,90]);
+  r.painter.perch('stand',66);
+  assert(!r.calls.some(c=>c[2]===16));
+  assert.deepEqual(r.calls.find(c=>c[2]===18).slice(5),[0,108,90]);
+  r.painter.perch(null);
+  assert.equal(r.painter.perchOffset,0);
+  assert(r.calls.some(c=>c[2]===16 && c[6]>=96));
+  r.painter.destroy();
+});
+
+test('the 15-row body stays fully visible at the minimum perch height in all sizes and DPIs',()=>{
+  const {sizes,size,bodyHeight}=require('../src/placement.cjs');
+  for(const unit of sizes.keys())for(const dpr of [1,1.25,1.5,1.75,2]){
+    const r=rig(unit,dpr);
+    const rect=size(unit);
+    r.canvas.clientWidth=rect.width;
+    r.canvas.clientHeight=rect.height;
+    r.set('SLEEP');
+    for(const pose of ['climb','approach','stand']){
+      r.painter.perch(pose,rect.height-bodyHeight(rect));
+      r.tick(120);
+      const sprite=r.calls.find(c=>c[2]===18);
+      assert(sprite && sprite[5]>=0 && sprite[5]<=1);
+      assert(Math.abs(sprite[5]+sprite[7]-bodyHeight(rect)*dpr)<=1.1);
+      assert(!r.calls.some(c=>c[2]===16));
+    }
+    r.painter.destroy();
+  }
+});
+
 test('zero-size display transitions retry and hidden windows suspend until shown', () => {
   const r=rig();
   r.set('SLEEP');

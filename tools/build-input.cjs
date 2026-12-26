@@ -10,6 +10,7 @@ function compile(out = path.join(native,'CodexInput.exe'), fixture = false) {
     '/nologo','/optimize+','/target:exe','/platform:x64','/out:' + out,
     ...refs, ...(fixture ? ['/define:UI_FIXTURE'] : []),path.join(native, 'CodexInput.cs')
   ],{windowsHide:true, stdio:'inherit'});
+  if (!fixture) require('./build-scene.cjs')();
 }
 if (require.main === module) {
   const fs = require('node:fs');
@@ -17,5 +18,6 @@ if (require.main === module) {
   const source = path.join(native, 'CodexInput.cs');
   if (!process.argv.includes('--if-needed') || !fs.existsSync(binary) ||
       fs.statSync(source).mtimeMs > fs.statSync(binary).mtimeMs) compile();
+  else require('./build-scene.cjs')(true);
 }
 module.exports = compile;

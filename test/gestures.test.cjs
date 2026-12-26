@@ -83,7 +83,7 @@ test('all eight carry frames keep the original arms and swing only the legs', ()
 
 test('only daily actions are random, while treasure alternates crops and a gem', () => {
   const {choices} = require('../src/gestures.js');
-  assert.deepEqual(choices,['hop','wave','dance','nap','apple','treasure','spin','run']);
+  assert.deepEqual(choices,['hop','wave','dance','nap','apple','treasure','spin','run','yawn','roll','daze']);
   for (let i=0;i<choices.length;i++) {
     const routine = new Routine('auto',() => (i+0.5)/choices.length);
     routine.sample(routine.start);
@@ -97,7 +97,7 @@ test('only daily actions are random, while treasure alternates crops and a gem',
   }
 });
 
-test('all nine new actions use discrete frames, binary alpha, safe margins and the pet palette', () => {
+test('all special actions use discrete frames, binary alpha, safe margins and the pet palette', () => {
   const source=Uint32Array.from({length:210},(_,i)=>0xff000001+i);
   const {durations:extra} = require('../src/poses.js');
   // The antenna and abdomen share the main color. A lifted item can obscure the tip.
@@ -119,6 +119,44 @@ test('all nine new actions use discrete frames, binary alpha, safe margins and t
     }
     assert(frames.size>=3,key+' needs several distinct poses');
   }
+});
+
+test('yawn, roll and daydream begin and end at rest and keep the original palette', () => {
+  const source=Uint32Array.from({length:210},(_,i)=>0xff000001+i);
+  const palette=new Set([0,...source]);
+  for (const key of ['yawn','roll','daze']) {
+    for (const time of [0,durations[key]-1]) assert.deepEqual(poseAt(key,time),poseAt('rest',0));
+    for (let time=0;time<durations[key];time+=30) {
+      assert(rasterPose(source,poseAt(key,time)).every(color=>palette.has(color)));
+    }
+  }
+  const roll=Array.from({length:8},(_,i)=>rasterPose(source,poseAt('roll',300+i*195)));
+  assert.equal(new Set(roll.map(c=>c.join(','))).size,8);
+  for (let i=0;i<4;i++) {
+    for(let x=3;x<=16;x++) for(let y=1;y<=14;y++) {
+      assert.equal(roll[i][y*20+x],roll[i+4][(15-y)*20+19-x]);
+    }
+  }
+});
+
+test('seated hips remain on the ledge while the legs swing, and climbing alternates grips', () => {
+  const source=Uint32Array.from({length:210},(_,i)=>0xff000001+i);
+  const legs=new Set(), grips=[];
+  for(let t=0;t<durations.sit;t+=150){
+    const cells=rasterPose(source,poseAt('sit',t));
+    assert.deepEqual(cells.slice(11*20+6,11*20+14),source.slice(13*14+3,13*14+11));
+    assert(cells.slice(14*20).some(Boolean));
+    legs.add(cells.slice(12*20).join(','));
+  }
+  assert.equal(legs.size,5);
+  for(let t=0;t<durations.climb;t+=120) {
+    const cells=rasterPose(source,poseAt('climb',t));
+    assert(cells.slice(14*20).some(Boolean));
+    assert(!cells.includes(source[11*14+3]));
+    grips.push([1,2,3].map(x=>cells[2*20+x]));
+  }
+  assert(grips[0].some(Boolean));
+  assert(!grips[4].some(Boolean));
 });
 
 test('the sprint is mirrored and release conserves the original resting baseline', () => {
