@@ -106,6 +106,11 @@ module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer,
     await until(()=>panel.isMinimized(),'minimized');
     await tap('control');
     await tab('memos');
+    panel.minimize();
+    await until(()=>panel.isMinimized(),'minimized memos');
+    option('祝尼魔小屋').click();
+    await tab('memos');
+    assert.equal(cottage.panel,panel);
     await tap('shift',true);
     await tab('chat');
     assert.equal(cottage.panel,panel);
@@ -123,7 +128,8 @@ module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer,
     assert(distance>=87 && distance<=93,'Mini dash '+distance);
     console.log('Chat dash moved',distance.toFixed(1),'DIP with automatic wandering off');
     panel.destroy();
-    option('和祝尼魔说话…').click();
+    for (const label of ['和祝尼魔说话…','备忘录…','今天吃什么…','设置…']) assert(!option(label));
+    option('祝尼魔小屋').click();
     await tab('chat');
     const other = cottage.panel;
     assert(pet.isFocusable());
@@ -136,15 +142,15 @@ module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer,
     assert(!inspect().drag);
     const [sx,sy]=pet.getPosition();
     const dx=sx>180 ? -120 : 120;
-    pointer({x:sx+30,y:sy+82});
+    pointer({x:sx+42,y:sy+82});
     const mouse=(type,x,pressed)=>pet.webContents.sendInputEvent({type,x,y:82,
       button:'left',clickCount:1,modifiers:pressed?['leftButtonDown']:[]});
-    mouse('mouseDown',30,true);
+    mouse('mouseDown',42,true);
     await until(()=>inspect().drag,'drag after dismiss');
-    pointer({x:sx+30+dx,y:sy+82});
-    mouse('mouseMove',30+dx,true);
+    pointer({x:sx+42+dx,y:sy+82});
+    mouse('mouseMove',42+dx,true);
     await wait(90);
-    mouse('mouseUp',30,false);
+    mouse('mouseUp',42,false);
     await until(()=>!inspect().drag,'released drag');
     assert(Math.abs(pet.getPosition()[0]-sx-dx)<=1,'drag across the mini window boundary');
     console.log('Menu focus loss and cross-boundary mini drag OK');
@@ -153,14 +159,14 @@ module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer,
   }
   const dims = await js('[innerWidth,innerHeight]');
   console.log('BrowserWindow size', dims);
-  assert(Math.abs(dims[0] - 93) <= 1 && Math.abs(dims[1] - 173) <= 1);
+  assert(Math.abs(dims[0] - 131) <= 1 && Math.abs(dims[1] - 173) <= 1);
   const choices = menu().items.find(e => e.label==='切换颜色').submenu.items;
   assert.equal(choices.length,13);
   send({type:'pause',value:true});
   const sample = () => js(`(() => {
     const c=document.querySelector('canvas');
     const g=c.getContext('2d');
-    const sample=(x,y)=>[...g.getImageData(Math.floor(x*c.width/20),Math.floor(y*c.height/37),1,1).data];
+    const sample=(x,y)=>[...g.getImageData(Math.floor(c.width/2+(x-10)*c.height/37),Math.floor(y*c.height/37),1,1).data];
     return {corner:sample(0,0), body:sample(9.5,27.5), fill:sample(5.5,6.5), cheek:sample(6.5,31.5)};
   })()`);
   const choose = (section,label) => option(section).submenu.items.find(item => item.label === label).click();
@@ -255,8 +261,9 @@ module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer,
   choices[0].click();
   console.log('11 states, loop, color cycle and named pipe OK');
   moveAwayFromCursor();
+  const offset = Math.round((width-93)/2);
   const point = (type, x=45, y=125, pressed=false) =>
-    pet.webContents.sendInputEvent({type, x, y, button:'left', clickCount:1,
+    pet.webContents.sendInputEvent({type, x:x+offset, y, button:'left', clickCount:1,
       modifiers: pressed ? ['leftButtonDown'] : []});
   const tap = async () => {
     point('mouseDown', 45, 125, true);
@@ -265,7 +272,7 @@ module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer,
     await wait(50);
   };
   const [px,py] = pet.getPosition();
-  pointer({x:px+45,y:py+125});
+  pointer({x:px+45+offset,y:py+125});
   point('mouseMove');
   await expected('HOVER');
   await balloon(0);
@@ -313,10 +320,10 @@ module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer,
     document.addEventListener(type, e=>trace.push([type,e.clientX,e.clientY,e.screenX,e.screenY,e.buttons]));
   }`);
   const [left, top] = pet.getPosition();
-  pointer({x:left+45,y:top+125});
+  pointer({x:left+45+offset,y:top+125});
   point('mouseDown', 45, 125, true);
   await wait(75);
-  pointer({x:left+57,y:top+132});
+  pointer({x:left+57+offset,y:top+132});
   point('mouseMove', 57, 132, true);
   await wait(80);
   assert(await js("document.querySelector('canvas').classList.contains('drag')"), JSON.stringify(await js('window.trace')));
@@ -334,10 +341,10 @@ module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer,
   const through = () => menu().items.find(m => m.label==='点击穿透').click();
   through();
   await wait(100);
-  pointer({x:left+45,y:top+125});
+  pointer({x:left+45+offset,y:top+125});
   point('mouseDown',45,125,true);
   await wait(75);
-  pointer({x:left+57,y:top+132});
+  pointer({x:left+57+offset,y:top+132});
   point('mouseMove',57,132,true);
   await wait(80);
   point('mouseUp',57,132);
@@ -422,7 +429,7 @@ module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer,
   // still accept input after sleeping and must start a walk without a leave.
   if (process.argv.includes('--long-idle')) {
     const [ix,iy] = pet.getPosition();
-    pointer({x:ix+45,y:iy+125});
+    pointer({x:ix+45+offset,y:iy+125});
     point('mouseMove');
     await expected('HOVER');
     await expected('SLEEP',25000);

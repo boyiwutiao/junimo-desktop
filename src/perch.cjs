@@ -3,6 +3,13 @@ const {bodyHeight}=require('./placement.cjs');
 const {durations,vineDrop}=require('./poses.js');
 const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
 
+// A narrow ledge can still support the standing sprite. Only the additional
+// transparent margins used for hay are allowed to overhang the window.
+function standX(pet,area,win,leftSide) {
+  const l=Math.max(win.x,area.x), r=Math.min(win.x+win.width,area.x+area.width);
+  const x=r-l<pet.width ? Math.round((l+r-pet.width)/2) : leftSide?l:r-pet.width;
+  return clamp(x,area.x,area.x+area.width-pet.width);
+}
 // All positions here are screen DIP. Only clear space above a window can be used.
 function destination(kind,pet,area,win) {
   const {width:w,height:h}=pet;
@@ -17,11 +24,11 @@ function destination(kind,pet,area,win) {
   if(kind!=='climb'||!win || Math.round((win.y-area.y)*scale)<bodyHeight(pet,scale) ||
       win.y>area.y+area.height-10) return null;
   const l=Math.max(win.x,area.x), r=Math.min(win.x+win.width,area.x+area.width);
-  if(r-l<w)return null;
+  if(r-l<Math.min(w,Math.floor(h*20/37)))return null;
   const leftSide=Math.abs(x-l)<Math.abs(x+w-r);
   const side=leftSide?l:r;
   const edgeX=clamp(Math.round(side-w/2),area.x,right);
-  const at=leftSide?l:r-w;
+  const at=standX(pet,area,win,leftSide);
   // Keep the real transparent window on this monitor. Move the body up inside
   // the canvas by exactly the part of the unused headroom that doesn't fit.
   const lift=Math.max(0,area.y+h-win.y);
@@ -137,8 +144,7 @@ function createPerch({read,move,pose,finish,now=()=>performance.now(),schedule=s
     } else {
       const rest=s.manual?18000:10000;
       if(s.kind==='climb') {
-        const x=s.end.leftSide?Math.max(area.x,win.x):
-          Math.min(area.x+area.width,win.x+win.width)-pet.width;
+        const x=standX(pet,area,win,s.end.leftSide);
         if(s.descendAt!==null && elapsed>=s.descendAt) {
           // Keep the rope anchored to the moving window. On a tight monitor
           // first consume unused headroom inside the pet's transparent canvas.

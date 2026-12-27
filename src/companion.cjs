@@ -59,10 +59,14 @@ function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke,s
     win.focus();
     win.webContents.focus();
   }
-  function open(next='chat') {
-    page = ['memos','preferences','food'].includes(next) ? next : 'chat';
-    if (active(panel)) {
-      send(panel,'page',page);
+  function open(next) {
+    const existing = active(panel);
+    // Preserve the active tab and drafts unless a shortcut or reminder requests a page.
+    if (!existing || next !== undefined) {
+      page = ['memos','preferences','food'].includes(next) ? next : 'chat';
+      if (existing) send(panel,'page',page);
+    }
+    if (existing) {
       present(panel);
       return panel;
     }
@@ -126,7 +130,12 @@ function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke,s
       if (isNotice) {
         if (type==='notice') return {items:pending, tint:tint(),stretch:showingBreak?stretch:0};
         if (type==='shown' && available()) {
-          if (!smoke) notice.showInactive();
+          if (!smoke) {
+            // On Windows a focused, topmost cottage can cover a newly shown
+            // inactive window. Raise the reminder without stealing input.
+            notice.showInactive();
+            notice.moveTop();
+          }
           if(showingBreak)stretch=0;
           else memos.ack(pending.map(m=>m.id));
           send(panel,'refresh');

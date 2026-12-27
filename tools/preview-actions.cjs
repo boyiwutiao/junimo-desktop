@@ -5,7 +5,7 @@ const { join } = require('node:path');
 const { inflateSync } = require('node:zlib');
 const { body, grid, canvas } = require('../assets/junimo/manifest.json');
 const { blue, mint } = require('../assets/palettes.json');
-const { poseAt, rasterPose, durations } = require('../src/gestures.js');
+const { poseAt, poseWidth, rasterPose, durations } = require('../src/gestures.js');
 
 const actions = ['hop', 'wave', 'dance'];
 const adventures = [
@@ -13,7 +13,7 @@ const adventures = [
   'spin', 'run', 'pet',
   'carry', 'land', 'work'
 ];
-const unit = 8, slot = 24 * unit;
+const unit = 8;
 const step = 60;
 
 function adventurePose(name, ms, cycle) {
@@ -75,18 +75,18 @@ function readBody() {
   return source;
 }
 
-function render(sprites, rowHeight, height, palette,columns) {
+function render(sprites, rowHeight, height, palette,columns,slot) {
   const width=slot*columns;
   const frame = Buffer.alloc(width * height);
-  sprites.forEach(({ sprite, dx, rise }, index) => {
-    const left = index % columns * slot + 2 * unit + dx;
+  sprites.forEach(({ sprite, cols, dx, rise }, index) => {
+    const left = index % columns * slot + (slot-cols*unit)/2 + dx;
     const top = (Math.floor(index / columns) + 1) * rowHeight - rise;
     for (let k = 0; k < sprite.length; k++) {
       const color = sprite[k];
       if (!(color >>> 24)) continue;
       if (!palette.has(color)) palette.set(color, palette.size);
-      const x = left + k % 20 * unit;
-      const y = top + Math.floor(k / 20) * unit;
+      const x = left + k % cols * unit;
+      const y = top + Math.floor(k / cols) * unit;
       const id = palette.get(color);
       for (let row = y; row < y + unit; row++) {
         const offset = row * width + x;
@@ -137,20 +137,23 @@ function compress(frame) {
 }
 
 function makeGif(source, names, cycle, sample, minRows, bottom, columns=3) {
-  const width=slot*columns;
-  // 以脚底为基准对齐 20×15 与 20×25 两种画布，按最高的不透明格预留空间。
+  // 各动作以脚底为基准居中，按最宽的道具和最高的不透明格预留空间。
+  let slot = 0;
   let rowHeight = minRows * unit;
   const frames = [];
   for (let ms = 0; ms < cycle; ms += step) {
     frames.push(names.map(name => {
       const pose = sample(name, ms, cycle);
       const sprite = rasterPose(source, pose);
-      const rise = (sprite.length / 20 + bottom) * unit + Math.round(pose.lift * unit);
+      const cols = poseWidth(pose);
+      slot = Math.max(slot, (cols + 4) * unit);
+      const rise = (sprite.length / cols + bottom) * unit + Math.round(pose.lift * unit);
       const first = sprite.findIndex(color => color >>> 24);
-      if (first >= 0) rowHeight = Math.max(rowHeight, rise - Math.floor(first / 20) * unit + unit);
-      return { sprite, dx: Math.round(pose.dx * unit), rise };
+      if (first >= 0) rowHeight = Math.max(rowHeight, rise - Math.floor(first / cols) * unit + unit);
+      return { sprite, cols, dx: Math.round(pose.dx * unit), rise };
     }));
   }
+  const width=slot*columns;
   const height = rowHeight * Math.ceil(names.length / columns);
   const palette = new Map([[0, 0]]);
   const table = Buffer.alloc(256 * 3);
@@ -160,7 +163,7 @@ function makeGif(source, names, cycle, sample, minRows, bottom, columns=3) {
     Buffer.from([0x21, 0xff, 11]), Buffer.from('NETSCAPE2.0'), Buffer.from([3, 1, 0, 0, 0])
   ];
   for (const sprites of frames) {
-    const data = compress(render(sprites, rowHeight, height, palette,columns));
+    const data = compress(render(sprites, rowHeight, height, palette,columns,slot));
     // 透明索引 0，播完每帧清空整个画布，防止跳跃和挥手留下残影。
     parts.push(Buffer.from([0x21, 0xf9, 4, 0x09, step / 10, 0, 0, 0,
       0x2c, 0, 0, 0, 0, ...dimensions, 0, 8]));

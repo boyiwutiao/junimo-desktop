@@ -25,7 +25,7 @@ p { color:var(--muted); margin:6px 0 0; }
 .meadow[data-season=summer] { background-image:url('meadow-summer.svg'); border-color:#448460; }
 .meadow[data-season=autumn] { background-image:url('meadow-autumn.svg'); border-color:#ac693d; }
 .meadow[data-season=winter] { background-image:url('meadow-winter.svg'); border-color:#80afcd; }
-canvas { image-rendering:pixelated; height:91%; width:auto; aspect-ratio:20/37; margin-bottom:5px; }
+canvas { image-rendering:pixelated; height:91%; width:auto; aspect-ratio:28/37; margin-bottom:5px; }
 @media (prefers-reduced-motion:no-preference) {
   .meadow canvas[data-action="run"] { animation:meadow-run 1800ms steps(28,end); }
   @keyframes meadow-run {

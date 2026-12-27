@@ -360,9 +360,10 @@ class PetPainter {
       // until the palette changes, even while its screen position is changing.
       const source = this.#sprite.sheet.getContext('2d').getImageData(1,18,14,15);
       const grid = gestures.rasterPose(new Uint32Array(source.data.buffer),pose);
-      const sheet = new OffscreenCanvas(20,grid.length/20);
+      const width = gestures.poseWidth(pose);
+      const sheet = new OffscreenCanvas(width,grid.length/width);
       const ctx = sheet.getContext('2d');
-      const frame = ctx.createImageData(20,grid.length/20);
+      const frame = ctx.createImageData(width,sheet.height);
       frame.data.set(new Uint8ClampedArray(grid.buffer));
       ctx.putImageData(frame,0,0);
       this.#poseCache.set(key,sheet);
@@ -534,9 +535,14 @@ class PetPainter {
     const poseX = Math.round((w-poseW)/2)+dx+shift;
     if (pose) {
       const grid = this.#poseSheet(poseKey,pose);
-      const rows = grid.height;
-      const above = Math.round((rows-15)*unit);
-      g.drawImage(grid, 1,0,18,rows,poseX,y-above,poseW,bodyH+above);
+      // Each sheet has a one-cell transparent gutter on both sides. Keep
+      // the wider haystack centered on the same baseline as the other poses.
+      const cols = grid.width-2, rows = grid.height;
+      const scale = Math.min(unit,w/cols);
+      const width = Math.round(cols*scale);
+      const left = Math.round((w-width)/2)+dx+shift;
+      const height = Math.round(15*scale)+Math.round((rows-15)*scale);
+      g.drawImage(grid, 1,0,cols,rows,left,y+bodyH-height,width,height);
     } else if (this.#walking) {
       // 最后一行只有 (3,32) 和 (12,32) 两个脚像素，单独绘制以免留下重影。
       const torso = Math.round(bodyH * 14 / 15);

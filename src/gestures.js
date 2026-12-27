@@ -180,7 +180,7 @@ const JunimoGestures = (() => {
     return p.model ? poses.drawSpecial(source,p,pixels) : pixels;
   }
 
-  return {motions,ledge,ground,isFarm,bubbles,bubbleFor,durations,choices,poseAt,rasterPose,Routine};
+  return {motions,ledge,ground,isFarm,bubbles,bubbleFor,durations,choices,poseAt,poseWidth:farm.poseWidth,rasterPose,Routine};
 })();
 if (typeof window !== 'undefined') window.JunimoGestures = JunimoGestures;
 if (typeof module !== 'undefined' && module.exports) module.exports = JunimoGestures;

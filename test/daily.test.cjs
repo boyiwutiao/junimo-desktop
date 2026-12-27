@@ -115,6 +115,20 @@ test('climbing needs enough horizontal and vertical space on this monitor', () =
   assert.equal(right.x+pet.width,win.x+win.width);
 });
 
+test('wider hay canvas does not disqualify previously usable narrow ledges', () => {
+  for (const unit of sizes.keys()) {
+    const b={...pet,...size(unit)};
+    const width=Math.round(20*unit);
+    for(const x of [area.x,win.x,-width]){
+      const ledge={...win,x,width};
+      const end=destination('climb',b,area,ledge);
+      assert(end && end.x>=area.x && end.x+b.width<=area.x+area.width);
+      if(x===win.x)assert(Math.abs(end.x+b.width/2-x-width/2)<=0.5);
+      assert.equal(destination('climb',b,area,{...ledge,width:width-1}),null);
+    }
+  }
+});
+
 function fixture() {
   const env = {area,pet:{...pet},win:{...win},poses:[],targets:[],lift:0,finishes:0};
   let pending = null, time = 0;

@@ -13,9 +13,11 @@ function planWalk(start, area, random = Math.random, running = false) {
   if (start.x < area.x || start.y < area.y || start.x > right || start.y > bottom) return null;
 
   // Prefer sideways steps. When near an edge, turn inward instead of walking in place.
-  const speed = Math.max(42, Math.min(92, start.width * 0.6));
+  // A wider transparent margin should not change the pet's stride.
+  const strideWidth = Math.min(start.width, Math.floor(start.height * 20 / 37));
+  const speed = Math.max(42, Math.min(92, strideWidth * 0.6));
   // A short mostly horizontal dash follows the side-facing run animation.
-  const distance = running ? Math.min(180, 24 + start.width * 1.1)
+  const distance = running ? Math.min(180, 24 + strideWidth * 1.1)
     : speed * (1.9 + 2.1 * random());
   const slope = (random() - 0.5) * (running ? 0.5 : 1.5);
   const horizontal = distance / Math.hypot(1,slope);

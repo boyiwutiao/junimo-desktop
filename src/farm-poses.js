@@ -1,11 +1,12 @@
 'use strict';
 
-// Animated on the same 20-cell-wide integer grid as the standing pet. The
-// origin is above its head: y=14 is floor level and y<0 is spare headroom.
+// All poses use the standing pet's cell coordinates. The haystack adds four
+// columns on each side, keeping the same center and the floor at y=14.
 const JunimoFarmPoses=(()=>{
   const tick=120;
   const lengths={turnip:30,water:36,hay:32,chicks:40,flutter:38,boot:40,geode:32,sprout:28};
   const durations=Object.fromEntries(Object.entries(lengths).map(([k,n])=>[k,n*tick]));
+  const poseWidth=p=>p.model==='hay' && p.frame>0 && p.frame<lengths.hay-1 ? 28 : 20;
   function animate(p,name,ms){
     p.model=name;
     p.frame=Math.floor(ms/tick);
@@ -24,11 +25,12 @@ const JunimoFarmPoses=(()=>{
 
   // Copy the current recolored torso once. Hands are jointed paths drawn
   // from each shoulder directly to the moving handle, tool or vegetable.
-  function stage(source,base){
-    const data=new Uint32Array(500);
+  function stage(source,base,width){
+    const inset=(width-20)/2;
+    const data=new Uint32Array(width*25);
     const palette={...props,'#':source[130],B:source[7],S:source[161],T:source[144],P:source[157]};
     function dot(x,y,c='#'){
-      if(x>=1 && x<=18 && y>=-10 && y<=14)data[(y+10)*20+x]=palette[c];
+      if(x>=1-inset && x<=18+inset && y>=-10 && y<=14)data[(y+10)*width+x+inset]=palette[c];
     }
     function tile(x,y,rows){
       rows.forEach((row,j)=>{
@@ -54,7 +56,7 @@ const JunimoFarmPoses=(()=>{
       dot(x+10+tip,head,'B');dot(x+10,head+1);
       for(let j=2;j<=13;j++){
         if(j>=7-squat && j<7+(seat?2:0))continue;
-        const to=(10+j+(j<7?head:face))*20+4+x;
+        const to=(10+j+(j<7?head:face))*width+4+x+inset;
         data.set(base.subarray(j*20+4,j*20+16),to);
       }
       if(seat){
@@ -140,33 +142,49 @@ const JunimoFarmPoses=(()=>{
   }
 
   const straw=[
-    '......DDOOC......','....DOYYOYODC....','...CYYOYOYYODC...',
-    '..DOOYDYYYOYYOC..','.DOYYOYOYOYOOYOC.','.OYOYODYYOYYDYOC.',
-    'CYYODOYOYYOOOYYDC','DOYOYYYOYOYYOYODC','CYDYOOYOOOYOYYDOC',
-    'DYOYDOYYYOODYYOOC','cDCCDDCDCCDDCDCCc'
+    '..........DCDDDC..........',
+    '........DDYYYYOOC.........',
+    '.......CYWYOYYOYODC.......',
+    '....O.DYWYOYYYYOYODC......',
+    '.....DYYOOYYOYYOOYODC.....',
+    '....DYYOOYYOOOYYOOYODC....',
+    '...DYWOYYOODYYOYOODYODC...',
+    '...CYOOYOODYYOOYYOODODC...',
+    '..DYOODOODYYOYYOYYDDOCDC..',
+    '.DYOODYOYYOODYOOOYODOODCD.',
+    '.COODYOYYOODYOOYYOYODOODC.',
+    'DYOYYOOYOODYOODYOOYYOODODC',
+    'CYYYOODOODYYODYOOOYYDOOCDC',
+    'CYYOODYYOYOOOYYODYOODOODDc',
+    'COODYYOODOODOYOODOOYODDCCc',
+    'CDDDOODOOCDDOODDCDDDDDCCCc',
+    '.ccCCCCCCccCCCCCCccCCCCcc.'
   ];
   function hay(s,f){
-    const {tile,dot,body,path}=s;
+    const {tile,dot,body}=s;
     const edge=Math.min(f,31-f);
-    const y=Math.max(4,15-2*edge);
-    const up=f>=4&&f<10?[0,2,4,3,1,0][f-4]:f>=21&&f<26?[0,2,3,2,1][f-21]:0;
-    const hidden=f>=10&&f<=20;
-    const peek=f===9||f===21;
-    if(!hidden){
-      body({up,squat:f===3||f===26?1:0,eyes:up?'smile':peek?'shut':'open'});
-      path([[4,7-up],[2,8-up],[1,9-up]]);path([[15,7-up],[17,8-up],[18,9-up]]);
+    // Reveal the stack from below the feet. As the pet lands, the loose
+    // straw settles a cell, then springs back around the wiggling sprout.
+    const y=[15,14,12,10,8,6,4,2,0,-1,-2,-1][edge] ?? -2;
+    const up=[0,0,0,0,1,4,7,8,7,6,5][edge];
+    if(edge<=10){
+      body({up,squat:edge===3?1:0,eyes:edge>=9?'shut':up?'smile':'open'});
+      tile(1,7-up,['..#','##.','#..']);tile(16,7-up,['#..','.##','..#']);
       if(f>=21&&f<=28)tile(10,1-up,['.DO','O..']);
       if(f===29||f===30)dot(14+(f-29)*2,4+(f-29)*4,'O');
+    }else{
+      const d=[0,-1,-1,0,1,1,0,-1,0,0][f-11];
+      tile(8,y-1,['.BBB.','BSBSB']);dot(10,y-2);dot(10+d,y-3,'B');
     }
-    if(hidden){
-      const d=[0,-1,-1,0,1,1,0,-1,0,1,0][f-10];
-      tile(8,3,['.BBB.','BSBSB']);dot(10,2);dot(10+d,1,'B');
-    }
-    tile(2,y+((f===10||f===20)?1:0),straw);
-    if((f>=8&&f<=11)||(f>=20&&f<=23)){
-      const phase=f<15?f-8:f-20;
-      for(const x of [5-phase,14+phase]){
-        dot(x,4-phase,'Y');dot(x,6-phase,'O');
+    tile(-3,y,straw);
+    // Wait for each stalk's base to clear the floor before drawing its tip.
+    if(y+3<=14)dot(17,y+2,'O');
+    if(y+9<=14){dot(-3,y+8,'O');dot(22,y+8,'O');}
+    if((f>=9&&f<=12)||(f>=20&&f<=23)){
+      const phase=f<15?f-9:f-20;
+      for(const x of [4-phase,15+phase]){
+        const h=[0,-2,-3,-1][phase];
+        dot(x,h,'Y');dot(x,h+1,'O');
       }
     }
   }
@@ -299,11 +317,11 @@ const JunimoFarmPoses=(()=>{
   const painters={turnip,water,hay,chicks,flutter,boot,geode,sprout};
   function drawSpecial(source,p,base){
     if(!p.frame||p.frame===lengths[p.model]-1)return base;
-    const s=stage(source,base);
+    const s=stage(source,base,poseWidth(p));
     painters[p.model](s,p.frame);
     return s.data;
   }
-  return {durations,animate,drawSpecial};
+  return {durations,animate,drawSpecial,poseWidth};
 })();
 if(typeof window!=='undefined')window.JunimoFarmPoses=JunimoFarmPoses;
 if(typeof module!=='undefined'&&module.exports)module.exports=JunimoFarmPoses;

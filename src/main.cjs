@@ -10,7 +10,7 @@ const path = require('node:path');
 const os = require('node:os');
 const manifest = require('../assets/junimo/manifest.json');
 const palettes = require('../assets/palettes.json');
-const { defaultUnit, size, sizes, bodyHeight, place, anchor } = require('./placement.cjs');
+const { defaultUnit, size, sizes, bodyHeight, place, anchor, frameCols, restorePlacement } = require('./placement.cjs');
 const makeMenu = require('./menu.cjs');
 const smoke = process.argv.includes('--smoke-test');
 const checkShortcuts = smoke && process.argv.includes('--check-shortcuts');
@@ -53,13 +53,13 @@ function load() {
   try {
     const data = JSON.parse(fs.readFileSync(settings, 'utf8'));
     prefs.daily=options(data.daily);
-    if (sizes.has(data.unit)) prefs.unit = data.unit;
+    const restored = restorePlacement(data);
+    prefs.unit = restored.unit;
     if (Object.hasOwn(motions, data.motion)) prefs.motion = data.motion;
     if (Object.hasOwn(bubbles, data.bubbles)) prefs.bubbles = data.bubbles;
     if (data.color === 'prism' || Object.hasOwn(palettes,data.color)) prefs.color = data.color;
     for (const k of ['onTop','through','paused','codex','typing','wander']) if (typeof data[k] === 'boolean') prefs[k] = data[k];
-    if (Number.isSafeInteger(data.x) && Number.isSafeInteger(data.y)
-      && Math.abs(data.x) < 100000 && Math.abs(data.y) < 100000) return {x: data.x, y: data.y};
+    return restored.position;
   } catch (err) { if (err.code !== 'ENOENT') console.warn(err.message); }
 }
 function save() {
@@ -67,7 +67,7 @@ function save() {
   if (smoke || !pet || pet.isDestroyed()) return;
   const [x, y] = pet.getPosition();
   try {
-    fs.writeFileSync(settings + '.tmp', JSON.stringify({ ...prefs, x, y }, null, 2));
+    fs.writeFileSync(settings + '.tmp', JSON.stringify({ ...prefs, frameCols, x, y }, null, 2));
     fs.renameSync(settings + '.tmp', settings);
   } catch (err) { console.warn('位置保存失败', err.message); }
 }
@@ -127,7 +127,12 @@ const perch=createPerch({
       pet.setAlwaysOnTop(true,surroundings().area.bottomBar>0?'pop-up-menu':'floating');
       pet.moveTop();
     }
-    if(!pose)pet.setAlwaysOnTop(prefs.onTop,'floating');
+    if(!pose){
+      pet.setAlwaysOnTop(prefs.onTop,'floating');
+      // Resetting the Windows z-order band can put the pet behind its own
+      // topmost cottage after a vine descent. Preserve focus on the cottage.
+      if(prefs.onTop)pet.moveTop();
+    }
     send({type:'perch',pose,lift,drop});
   },
   finish(){
@@ -163,7 +168,7 @@ function visit(kind,manual=true,target='window',extra=null){
 }
 function climbCottage(){
   if(canClimb('cottage'))return visit('climb',true,'cottage');
-  const panel=openPanel('chat');
+  const panel=openPanel();
   // Wait for Windows to report the visible frame, including the actual
   // title bar and excluding the invisible resize border.
   pendingCottage={panel,until:Date.now()+4000};
@@ -361,12 +366,11 @@ function menu() {
   const closed=!panel || panel.isDestroyed() || panel.isMinimized();
   return makeMenu({visible: pet.isVisible(), prefs, login, link:codex.state, states: manifest.states,
     climb:canClimb(), cottageClimb:canClimb('cottage'), codexClimb:canClimb('codex'),
-    closed, clearance, seated:perch.active,standing:perch.standing,quiet,theme:today.label, actions: {
+    closed, clearance, seated:perch.active,standing:perch.standing,quiet, actions: {
     fish:()=>perch.fish() || visit('sit',true,'window','fish'),
     vine:()=>perch.descend() || visit('climb',true,canClimb()?'window':canClimb('cottage')?'cottage':'codex','vineNow'),
-    preferences:()=>openPanel('preferences'),
-    visit, climbCottage, leave:()=>perch.stop(),daily:applyDaily,
-    visibility, chat:()=>openPanel('chat'), memos:()=>openPanel('memos'), food:()=>openPanel('food'),
+    visit, climbCottage, leave:()=>perch.stop(),
+    visibility, cottage:()=>openPanel(),
     codex(value) { prefs.codex = value; codex.update(value,prefs.typing); save(); },
     typing(value) { prefs.typing = value; codex.update(prefs.codex,value); save(); },
     reconnect() { codex.close(); codex.update(prefs.codex,prefs.typing); },

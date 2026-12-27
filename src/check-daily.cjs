@@ -53,7 +53,9 @@ module.exports=async({pet,daily,openPanel,option,js,capture,cottage,inspect,poin
   await until(async()=>await season()===currentSettings().calendar.season,'current season');
   await capture(panel,'preferences.png');
   assert(!option('节日'));
-  assert(option('设置…'));
+  assert(option('祝尼魔小屋'));
+  assert(!option('日常陪伴'));
+  assert(!option('找个地方歇脚').submenu.items.some(item=>item.label==='散步时自动歇脚'));
   await ui("document.getElementById('calendar-open').click()");
   assert(currentSettings().daily.holidays,'browsing should not toggle holidays');
   await until(()=>ui("!document.getElementById('calendar-book').hidden"),'holiday menu');

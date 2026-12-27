@@ -41,7 +41,7 @@ module.exports=async({pet,daily,option,js,capture,cottage,pointer})=>{
     console.log(label,'verified: gap',Math.round((win.y-area.y)*dpr),'physical px, visible sprite',last-first,'px, lift',perch.lift,'DIP');
   };
   pointer({x:-9999,y:-9999});
-  option('桌宠大小').submenu.items.find(i=>i.label.startsWith('迷你')).click();
+  option('桌宠大小').submenu.items.find(i=>i.label.startsWith('小号')).click();
   option('窗口置顶').click();
   const area=screen.getPrimaryDisplay().workArea;
   const rect=pet.getBounds();
@@ -88,12 +88,12 @@ module.exports=async({pet,daily,option,js,capture,cottage,pointer})=>{
   const top=pet.getBounds().y;
   const lift=perch.lift;
   const offsetY=rect.height-lift-20;
-  dragWindow('start',{x:30,y:offsetY});
+  dragWindow('start',{x:42,y:offsetY});
   dragWindow('end');
   assert(perch.active,'press and release should keep the perch');
   const targetY=top+offsetY+145;
-  pointer({x:pet.getBounds().x+30,y:targetY});
-  dragWindow('start',{x:30,y:offsetY});
+  pointer({x:pet.getBounds().x+42,y:targetY});
+  dragWindow('start',{x:42,y:offsetY});
   dragWindow('move');
   assert(!perch.active);
   assert(Math.abs(pet.getBounds().y+rect.height-6-20-targetY)<=1,'loss of pointer anchor');

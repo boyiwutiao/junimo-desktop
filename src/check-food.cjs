@@ -39,8 +39,11 @@ module.exports=async({option,cottage,capture})=>{
       [...editor.querySelectorAll('button')].every(b=>b.scrollWidth<=b.clientWidth+1);
   })()`);
   async function open(){
-    option('今天吃什么…').click();
+    option('祝尼魔小屋').click();
     panel=cottage.panel;
+    await until(()=>js("document.body?.dataset.ready==='true'"),'cottage ready');
+    assert.equal(await js("document.body.dataset.page"),'chat');
+    await click('food-tab');
     await until(()=>js("document.body?.dataset.ready==='true' && document.body.dataset.page==='food' && !document.getElementById('meal-spin').disabled"),'meal page');
     assert(await js("getComputedStyle(document.querySelector('.meadow')).backgroundImage.includes('meadow-summer.svg')"));
     assert(await js("document.getElementById('error').hidden"));
@@ -75,6 +78,9 @@ module.exports=async({option,cottage,capture})=>{
   await editRow(0);
   assert(await js("document.activeElement.id==='meal-rename-field' && document.activeElement.value==='牛肉面' && document.activeElement.selectionEnd===3"));
   await typeName('番茄鸡蛋面');
+  option('祝尼魔小屋').click();
+  assert.equal(cottage.panel,panel);
+  assert(await js("document.body.dataset.page==='food' && document.getElementById('meal-rename-field').value==='番茄鸡蛋面'"),'cottage shortcut preserves the draft');
   await key('Enter',true);
   assert.deepEqual(await list(),initial,'Chinese input composition must not submit');
   await capture(panel,'meal-rename.png');

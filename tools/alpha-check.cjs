@@ -38,7 +38,7 @@ module.exports = async ({pet, option, send}) => {
     const rows = Math.floor(height / 2);
     const above = compare(width,rows,alpha.subarray(0,width*rows));
     console.log(label,state,width,height,{solid,clipped,excess,above});
-    const area = width*height;
+    const area = Math.min(width,height*20/37)*height; // exclude the extra transparent margins
     const body = solid - above.solid;
     assert(body > area*0.10 && body < area*0.20,'Pet body should cover about 15% of the canvas');
     if (state === 'SLEEP') {

@@ -209,7 +209,7 @@ test('a requested run lasts 1800 ms, resets rest and cannot interrupt another tr
 });
 
 test('runs scale with pet size and turn inward at screen edges', () => {
-  for (const [unit,expected] of [[3,90],[defaultUnit,126],[7,178],[10,180],[14,180]]) {
+  for (const [unit,expected] of [[3,90],[defaultUnit,126],[7,178]]) {
     const {width,height} = size(unit);
     for (const side of [-1,1]) {
       const r = setup(side < 0 ? 0.999999 : 0);

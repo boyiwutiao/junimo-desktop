@@ -149,7 +149,9 @@ async function start() {
     }
     if (over && !frozen && !e.buttons && machine.state === 'HOVER' &&
         !['land','carry'].includes(canvas.dataset.action)) {
-      if (strokes.move(e.clientX*20/canvas.clientWidth,(e.clientY-painter.perchOffset)*37/canvas.clientHeight,now)) {
+      const unit = Math.min(canvas.clientWidth/20,canvas.clientHeight/37);
+      const headX = 10 + (e.clientX - canvas.clientWidth/2)/unit;
+      if (strokes.move(headX,(e.clientY-painter.perchOffset)/unit,now)) {
         cancelClick();
         painter.react('pet',thankWithHeart ? images.get(manifest.states.SUCCESS_HEART.file) : null);
         thankWithHeart = !thankWithHeart;

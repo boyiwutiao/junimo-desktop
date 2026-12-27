@@ -384,6 +384,30 @@ test('idle actions are preempted by work, walking and pause without leaving a st
   r.painter.destroy();
 });
 
+test('the wider hay pose keeps a fixed baseline, transparent side margins and a centered exit',()=>{
+  for(const unit of [3,14/3,7])for(const dpr of [1,1.25,1.5,1.75,2]){
+    const r=rig(unit,dpr,{motion:'hay',bubbles:'auto'});
+    r.canvas.clientWidth=Math.round(unit*28);
+    r.canvas.clientHeight=Math.round(unit*37);
+    r.set('SLEEP');
+    const rest=r.calls[0];
+    const {width,height}=r.canvas;
+    for(let ms=120;ms<=3600;ms+=120){
+      r.tick(ms);
+      assert.equal(r.calls.length,1);
+      const [sx,sy,cols,rows,x,y,w,h]=r.calls[0];
+      assert.deepEqual([sx,sy,cols,rows],[1,0,26,25]);
+      assert.equal(w,Math.round(26*height/37));
+      assert(x>0 && x+w<width && y>0 && y+h<height);
+      assert(Math.abs(x*2+w-width)<=1);
+      assert.equal(y+h,rest[5]+rest[7]);
+    }
+    r.tick(3720);
+    assert.deepEqual(r.calls[0],rest);
+    r.painter.destroy();
+  }
+});
+
 test('head strokes only borrow the heart image, work supersedes reactions, hidden mode stays quiet', () => {
   const r = rig(3,2,{});
   const bubble = () => r.calls.some(rect => rect[2]===16 && rect[3]===16);
