@@ -7,7 +7,11 @@
   <title>祝尼魔小屋</title>
   <link rel="stylesheet" href="panel.css">
   <link rel="stylesheet" href="food.css">
+  <link rel="stylesheet" href="garden.css">
   <script defer src="poses.js"></script>
+  <script defer src="farm-poses.js"></script>
+  <script defer src="garden-sky.js"></script>
+  <script defer src="garden.js"></script>
   <script defer src="gestures.js"></script>
   <script defer src="calendar-data.js"></script>
   <script defer src="festival-art.js"></script>
@@ -88,6 +92,7 @@
     <section class="pref-pages">
       <button id="daily-tab" aria-pressed="true">日常陪伴</button>
       <button id="weights-tab" aria-pressed="false">动作频率</button>
+      <button id="garden-tab" aria-pressed="false">小菜地</button>
     </section>
     <section class="pref-content" id="daily">
       <div class="setting"><label for="breakMinutes">久坐提醒<small>离开电脑 5 分钟后重新计时</small></label>
@@ -108,9 +113,11 @@
         <select id="birth-day" aria-label="生日日期" hidden></select>
       </div></div>
     </section>
+    <section class="pref-content" id="garden" hidden></section>
     <section class="pref-content" id="weights" hidden>
-      <p>滑块越靠右，动作越常出现。调到 0 可从随机动作中移除。</p>
+      <p>向右调高出现机会，调到 0 只保留手动点播。</p>
       <div id="sliders"></div>
+      <p id="perch-note">垂钓和滑藤蔓只在自动歇脚时随机触发。</p>
       <div class="setting"><small id="weights-note" role="status"></small><button id="reset-weights">恢复均等</button></div>
     </section>
     <section id="calendar-book" hidden aria-label="节日节气图鉴">

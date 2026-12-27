@@ -27,6 +27,9 @@ module.exports = async ({pet, menu, send, openPanel, cottage, manifest, pointer,
   const autoWalk = () => option('待机随机走动').click();
   assert(option('待机随机走动').checked);
   autoWalk();
+  if(process.argv.includes('--check-farm')) {
+    return require('./check-farm.cjs')({pet,daily,openPanel,option,js,capture,cottage,pointer,send});
+  }
   if(process.argv.includes('--check-food')) {
     daily.applyDaily({seasons:true,breakMinutes:0});
     daily.dailyTick(new Date(2026,6,10,12).getTime(),0);

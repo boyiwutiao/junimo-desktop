@@ -9,7 +9,7 @@ const {bodyHeight} = require('./placement.cjs');
 const palettes = require('../assets/palettes.json');
 const manifest = require('../assets/junimo/manifest.json');
 
-function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke,showPanel = !smoke,settings,changeSettings}) {
+function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke,showPanel = !smoke,settings,changeSettings,changeGarden}) {
   const memos = createMemos(app.getPath('userData'));
   const meals = createMeals(app.getPath('userData'));
   let panel, notice, page = 'chat', timer, dismissTimer, closed = false, pending = [];
@@ -147,6 +147,7 @@ function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke,s
       switch (type) {
         case 'init': return {tint:tint(), palettes, images:manifest.images,...settings()};
         case 'preferences': changeSettings(data); return true;
+        case 'garden': return changeGarden(data);
         case 'ready':
           // A second shortcut can change the requested tab during image decoding.
           if (!panel.isVisible() && !panel.isMinimized()) present(panel);
@@ -184,6 +185,7 @@ function createCompanion({pet,icon,runtime,secure,tint,respond,available,smoke,s
   return {
     open,check,
     daily:data=>send(panel,'daily',data),
+    garden:data=>send(panel,'garden',data),
     stretch(minutes){
       if (!minutes && !stretch && !showingBreak) return;
       stretch=minutes;

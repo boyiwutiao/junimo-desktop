@@ -53,6 +53,25 @@ function setup(sample = 0.5) {
   return r;
 }
 
+test('chick procession walks, waits, continues and hands control back to normal wandering',()=>{
+  for(const draw of [0.1,0.9]){
+    const r=setup(draw), {x,y}=r.rect;
+    assert(r.walker.chicks());
+    r.tick(460);
+    assert.equal(r.rect.x,x);
+    r.tick(2000);
+    const pause=r.rect.x;
+    assert.notEqual(pause,x);
+    r.tick(800);assert.equal(r.rect.x,pause);
+    r.tick(1600);
+    assert.equal(r.rect.y,y);
+    assert(Math.abs(r.rect.x-x)>Math.abs(pause-x));
+    assert.deepEqual(r.poses,[draw<0.5?-3:3,0]);
+    r.tick(10000+Math.floor(draw*10001));
+    assert.equal(Math.abs(r.poses.at(-1)),1);
+  }
+});
+
 test('idle walks start after 10–20 seconds and stop at the destination before resting again', () => {
   for (const [sample, delay] of [[0,10000],[0.5,15000],[0.999999,20000]]) {
     const r = setup(sample);

@@ -85,7 +85,7 @@ function wirePreferences(initial, request, report) {
   const el=id=>document.getElementById(id);
   const toggles=['seasons','holidays','explore','quiet'];
   const scenes={spring:'春日樱花',summer:'夏日葵园',autumn:'秋日枫林',winter:'冬日雪景'};
-  const {choices,motions}=window.JunimoGestures;
+  const {choices,motions,ledge}=window.JunimoGestures;
   let value=initial.daily;
   function patch(edit) {
     value={...value,...edit};
@@ -94,7 +94,7 @@ function wirePreferences(initial, request, report) {
   for(const k of toggles)el(k).onchange=()=>patch({[k]:el(k).checked});
   el('breakMinutes').onchange=e=>patch({breakMinutes:Number(e.target.value)});
   const openBook=wireCalendarBook(el);
-  const pages={daily:el('daily'),weights:el('weights')};
+  const pages={daily:el('daily'),weights:el('weights'),garden:el('garden')};
   function select(name){
     const book=name==='calendar';
     document.querySelector('.pref-pages').hidden=book;
@@ -134,11 +134,16 @@ function wirePreferences(initial, request, report) {
     el('weights-note').textContent=count?'已选 '+count+' 种 · 仅影响随机小动作':'已全部停用，仍可手动选择动作';
   }
   for(const name of choices){
+    if(['hop','turnip','fish'].includes(name)){
+      const heading=document.createElement('h3');
+      heading.textContent={hop:'日常动作',turnip:'农场奇遇',fish:'窗口与任务栏'}[name];
+      el('sliders').append(heading);
+    }
     const label=document.createElement('label');
     const input=sliders[name]=document.createElement('input');
     const output=document.createElement('output');
     input.type='range';input.min=0;input.max=10;input.id='chance-'+name;
-    label.append(motions[name],input,output);
+    label.append(motions[name]||ledge[name],input,output);
     el('sliders').append(label);
     input.oninput=()=>{output.textContent=input.value;updateTotals();};
     input.onchange=()=>patch({weights:{[name]:Number(input.value)}});
@@ -155,7 +160,7 @@ function wirePreferences(initial, request, report) {
       ? '小屋背景 · '+scenes[data.calendar.season] : '随季节更换小屋背景和像素装饰';
     for(const name of choices) {
       const input=sliders[name];
-      if(document.activeElement!==input)input.value=value.weights[name];
+      input.value=value.weights[name];
       input.nextElementSibling.textContent=input.value;
     }
     updateTotals();

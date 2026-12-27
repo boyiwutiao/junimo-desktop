@@ -82,8 +82,9 @@ test('all eight carry frames keep the original arms and swing only the legs', ()
 });
 
 test('only daily actions are random, while treasure alternates crops and a gem', () => {
-  const {choices} = require('../src/gestures.js');
-  assert.deepEqual(choices,['hop','wave','dance','nap','apple','treasure','spin','run','yawn','roll','daze']);
+  const {ground:choices} = require('../src/gestures.js');
+  assert.deepEqual(choices,['hop','wave','dance','nap','apple','treasure','spin','run','yawn','roll','daze',
+    'turnip','water','hay','chicks','flutter','boot','geode','sprout']);
   for (let i=0;i<choices.length;i++) {
     const routine = new Routine('auto',() => (i+0.5)/choices.length);
     routine.sample(routine.start);
@@ -107,7 +108,7 @@ test('all special actions use discrete frames, binary alpha, safe margins and th
     for (let t=0; t<ms; t+=30) {
       const p=poseAt(key,t);
       const cells=rasterPose(source,p);
-      assert([300,500].includes(cells.length));
+      assert([300,500].includes(cells.length) || key==='vine' && cells.length===740);
       assert(cells.includes(source[7]),key+' retains the current color');
       assert(cells.every(c=>!c || c>>>24===255),key);
       assert(Math.abs(p.dx)<=1 && p.lift>=0 && p.lift<=4.5);

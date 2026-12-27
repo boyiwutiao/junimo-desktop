@@ -5,7 +5,7 @@ const palettes = require('../assets/palettes.json');
 const { sizes, size } = require('./placement.cjs');
 const { motions, bubbles } = require('./gestures.js');
 module.exports = function buildMenu({visible, prefs, login, states, actions, link,climb,
-  cottageClimb,codexClimb,closed,clearance,seated,quiet,theme}) {
+  cottageClimb,codexClimb,closed,clearance,seated,standing,quiet,theme}) {
   const item = (label, click) => ({ label, click });
   const toggle = (label, checked, change) => ({
     label, type: 'checkbox', checked, click: entry => change(entry.checked)
@@ -32,6 +32,8 @@ module.exports = function buildMenu({visible, prefs, login, states, actions, lin
       ...((!climb || !codexClimb || (!closed && !cottageClimb)) && canMove ?
         [{label:'同屏窗口顶部需留出 '+clearance+' 像素',enabled:false}]:[]),
       {...item('坐在任务栏',()=>actions.visit('sit')),enabled:canMove},
+      {...item('任务栏垂钓',actions.fish),enabled:canMove},
+      {...item('滑藤蔓下窗',actions.vine),enabled:canMove && (standing || climb || cottageClimb || codexClimb)},
       {...item('回到桌面',actions.leave),enabled:seated},
       separator,
       toggle('散步时自动歇脚',prefs.daily.explore,v=>actions.daily({explore:v})),

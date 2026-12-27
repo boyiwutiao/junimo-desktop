@@ -4,9 +4,12 @@
 // here are in source pixel cells. The final translation is snapped by the painter.
 const JunimoGestures = (() => {
   const poses = typeof window === 'undefined' ? require('./poses.js') : window.JunimoPoses;
+  const farm = typeof window === 'undefined' ? require('./farm-poses.js') : window.JunimoFarmPoses;
   const motions = {auto:'随机小动作', hop:'蹦跳', wave:'挥手', dance:'跳舞',
     nap:'趴下睡觉', apple:'抱苹果', treasure:'举起宝物', spin:'转圈圈', run:'奔跑',
-    yawn:'打哈欠', roll:'打滚', daze:'发呆', still:'安静待机'};
+    yawn:'打哈欠', roll:'打滚', daze:'发呆', turnip:'拔萝卜', water:'提壶浇花', hay:'钻干草堆',
+    chicks:'小鸡排队', flutter:'蝴蝶停芽', boot:'钓到旧靴子', geode:'敲开晶球', sprout:'整理小芽', still:'安静待机'};
+  const ledge = {fish:'任务栏垂钓',vine:'滑藤蔓下窗'};
   const bubbles = {auto:'点击、摸头和任务时显示', interact:'互动和任务时显示', work:'仅任务时显示', off:'始终隐藏', always:'始终显示'};
   const work = new Set(['INPUT','THINKING','LOADING','SUCCESS_HEART','SUCCESS_SMILE','ERROR']);
   function bubbleFor(state, mode) {
@@ -15,13 +18,17 @@ const JunimoGestures = (() => {
     if (mode === 'auto' && state === 'HOVER') return false;
     return mode === 'always' || state !== 'SLEEP';
   }
-  const durations = {hop:1440, wave:1800, dance:2880, ...poses.durations};
-  const choices = Object.keys(motions).filter(key => durations[key]);
+  const durations = {hop:1440, wave:1800, dance:2880, ...poses.durations, ...farm.durations};
+  const ground = Object.keys(motions).filter(key => durations[key]);
+  // A ledge activity is sampled by the native route planner, never in midair.
+  const choices = [...ground,...Object.keys(ledge)];
+  const isFarm = name=>Object.hasOwn(farm.durations,name);
   const arc = t => 4*t*(1-t);
 
   function poseAt(name, ms) {
     const p = {dx:0, lift:0, left:'rest', right:'rest', sprout:0, feet:0, face:'open', squat:false};
     if (ms < 0 || ms >= durations[name]) return p;
+    if (isFarm(name)) return farm.animate(p,name,ms);
     if (Object.hasOwn(poses.durations,name)) return poses.animate(p,name,ms);
     if (name === 'hop') {
       // Crouch, one long flight, then a shorter rebound and a soft landing.
@@ -81,7 +88,7 @@ const JunimoGestures = (() => {
       this.preferred=preferred;
     }
     pick() {
-      const pool=choices.map(name=>({name,weight:this.weights?.[name]??5})).filter(o=>o.weight>0);
+      const pool=ground.map(name=>({name,weight:this.weights?.[name]??5})).filter(o=>o.weight>0);
       if (!pool.length) return null;
       const varied=pool.some(o=>o.weight!==pool[0].weight);
       let total=0;
@@ -163,10 +170,17 @@ const JunimoGestures = (() => {
     } else if (p.face === 'wink' || p.face === 'closed') {
       for (const x of p.face === 'wink' ? [9] : [4,9]) put(x-1,9);
     }
+    if(isFarm(p.model)) {
+      const grid=farm.drawSpecial(source,p,pixels);
+      if (p.model==='chicks' && p.facing===-1) {
+        for(let row=0;row<grid.length;row+=20)grid.subarray(row,row+20).reverse();
+      }
+      return grid;
+    }
     return p.model ? poses.drawSpecial(source,p,pixels) : pixels;
   }
 
-  return {motions,bubbles,bubbleFor,durations,choices,poseAt,rasterPose,Routine};
+  return {motions,ledge,ground,isFarm,bubbles,bubbleFor,durations,choices,poseAt,rasterPose,Routine};
 })();
 if (typeof window !== 'undefined') window.JunimoGestures = JunimoGestures;
 if (typeof module !== 'undefined' && module.exports) module.exports = JunimoGestures;

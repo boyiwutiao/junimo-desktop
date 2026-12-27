@@ -21,3 +21,5 @@ meals.json
 meals.json.*.tmp
 meal-defaults.json
 meal-defaults.json.*.tmp
+garden.json
+garden.json.tmp

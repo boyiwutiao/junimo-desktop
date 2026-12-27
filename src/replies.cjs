@@ -9,6 +9,14 @@ const declined = /(?:(?<!特)别(?!人)|(?<!要)不要|不想|不许|不用|不�
 
 // More specific cues take precedence over greetings and punctuation.
 const rules = [
+  [/拔.*萝卜|🥕/u, 'HOVER', 'turnip'],
+  [/浇(?:浇|个|点)?(?:水|花)|水壶/u, 'HOVER', 'water'],
+  [/干草|草堆/u, 'HOVER', 'hay'],
+  [/小鸡|鸡仔|🐥|🐤/u, 'HOVER', 'chicks'],
+  [/蝴蝶|🦋/u, 'SUCCESS_HEART', 'flutter'],
+  [/钓鱼|钓.*靴|旧靴|垂钓|🎣/u, 'SPECIAL', 'boot'],
+  [/晶球|砸石头|敲矿|紫水晶/u, 'HOVER', 'geode'],
+  [/整理.*芽|捋.*芽|小芽/u, 'HOVER', 'sprout'],
   [/哈欠|呵欠|🥱|\byawn\b/u, 'SLEEP', 'yawn'],
   [/打(?:个|一)?滚|滚一滚|翻滚|\broll\b/u, 'HOVER', 'roll'],
   [/发呆|放空|发个呆|\bdaydream\b/u, 'INPUT', 'daze'],

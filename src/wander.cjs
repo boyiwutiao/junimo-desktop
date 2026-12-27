@@ -1,6 +1,10 @@
 'use strict';
 
-const { run:runDuration } = require('./gestures.js').durations;
+// The flock waits for its straggler between the two walking sequences.
+function flockProgress(ms) {
+  return (Math.min(1920,Math.max(0,ms-480))+Math.min(960,Math.max(0,ms-3360)))/2880;
+}
+const { run:runDuration, chicks:flockDuration } = require('./gestures.js').durations;
 
 // Coordinates are Electron screen DIP, including negative origins on secondary monitors.
 function planWalk(start, area, random = Math.random, running = false) {
@@ -60,7 +64,7 @@ function createWander({
     if (beforeWalk && allowed() && !near(bounds(),cursor()) && beforeWalk()) return;
     if (!begin()) refresh();
   }
-  function begin(source) {
+  function begin(source,flock=false) {
     // A deliberate run may be requested when automatic wandering is off.
     // Keep checking its own permission for the whole trip, including frame 1.
     const running = source !== undefined;
@@ -70,11 +74,17 @@ function createWander({
     if (near(from,cursor())) return false;
     const plan = planWalk(from,workArea(from),random,running);
     if (!plan) return false;
+    if(flock){
+      if(Math.abs(plan.dx)<16)return false;
+      plan.dx=Math.round(plan.dx*0.85);
+      plan.dy=0;
+      plan.duration=flockDuration;
+    }
     // A requested run replaces the pending rest only once it can actually start.
     if (timer != null) cancel(timer);
     const start = now();
-    trip = { from, plan, permitted, start, last:start, x:from.x, y:from.y };
-    pose(plan.direction * (running ? 2 : 1));
+    trip = { from, plan, permitted, start, last:start, x:from.x, y:from.y, flock };
+    pose(plan.direction * (flock ? 3 : running ? 2 : 1));
     timer = schedule(frame,32);
     return true;
   }
@@ -89,7 +99,7 @@ function createWander({
     const p = Math.min(1, (t - start) / plan.duration);
     // Short acceleration/deceleration with constant speed between the two.
     const ramp = 0.12;
-    const eased = (p < ramp ? p*p/(2*ramp)
+    const eased = trip.flock ? flockProgress(t-start) : (p < ramp ? p*p/(2*ramp)
       : p > 1-ramp ? 1-ramp-(1-p)**2/(2*ramp) : p-ramp/2) / (1-ramp);
     const x = from.x + Math.round(plan.dx * eased);
     const y = from.y + Math.round(plan.dy * eased);
@@ -104,9 +114,10 @@ function createWander({
   }
   return {
     refresh, stop, run: (source = 'auto') => begin(source),
+    chicks: (source='auto') => begin(source,true),
     get walking() { return !!trip; },
     get direction() { return trip?.plan.direction ?? 0; }
   };
 }
 
-module.exports = { createWander, planWalk };
+module.exports = { createWander, planWalk, flockProgress };

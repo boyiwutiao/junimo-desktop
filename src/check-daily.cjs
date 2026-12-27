@@ -32,7 +32,7 @@ module.exports=async({pet,daily,openPanel,option,js,capture,cottage,inspect,poin
   assert(await ui("!document.querySelector('#preferences').hidden"));
   assert(await ui("document.querySelector('#error').hidden"));
   assert.equal(await ui("document.getElementById('preferences-tab').textContent.trim()"),'设置');
-  assert.equal(await ui("document.querySelectorAll('.pref-pages button').length"),2);
+  assert.equal(await ui("document.querySelectorAll('.pref-pages button').length"),3);
   const season=()=>ui("document.querySelector('.meadow').dataset.season");
   const places=['spring','summer','autumn','winter'];
   applyDaily({breakMinutes:0});
@@ -106,7 +106,7 @@ module.exports=async({pet,daily,openPanel,option,js,capture,cottage,inspect,poin
   applyDaily({holidays:true});
   console.log('Festival and solar term calendars, icons, year navigation, compact layout and simultaneous events OK');
   await ui("document.getElementById('weights-tab').click()");
-  assert.equal(await ui("document.querySelectorAll('#sliders input').length"),11);
+  assert.equal(await ui("document.querySelectorAll('#sliders input').length"),21);
   await ui("(()=>{const x=document.getElementById('chance-roll');x.value=0;x.dispatchEvent(new Event('change'))})()");
   await until(()=>currentSettings().daily.weights.roll===0,'weight save');
   await capture(panel,'weights.png');
@@ -120,7 +120,7 @@ module.exports=async({pet,daily,openPanel,option,js,capture,cottage,inspect,poin
   await wait(150);
   await capture(pet,'birthday.png');
   assert(await js("(()=>{const c=document.querySelector('canvas');return c.getContext('2d').getImageData(0,0,c.width,Math.floor(c.height/3)).data.some(x=>x!==0)})()"));
-  console.log('Daily gestures, preferences, 11 weights, birthday and seasonal drawing OK');
+  console.log('Daily gestures, preferences, 21 weights, birthday and seasonal drawing OK');
   const win={id:1,x:area.x+120,y:area.y+height+100,width:width*3,height:240};
   assert(!visit('爬上窗口').enabled);
   updateScene({window:win});

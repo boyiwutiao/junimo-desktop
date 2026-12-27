@@ -235,10 +235,15 @@ async function start() {
   tint(config.tint);
   painter.setSprite('SLEEP',images.get('09_sleep.png'),'float');
   prefs=wirePreferences(config,request,report);
-  openMeals=wireMeals(request,report,()=>animate({action:'apple',file:'04_smile.png'}));
   applySeason(config);
+  const updateGarden=window.wireGarden(config,request,report,()=>{
+    page('preferences');
+    prefs.select('garden');
+  });
+  openMeals=wireMeals(request,report,()=>animate({action:'apple',file:'04_smile.png'}));
   window.cottage.listen(({type,data})=>{
-    if(type==='daily'){prefs.update(data);applySeason(data);}
+    if(type==='daily'){Object.assign(config,data);prefs.update(data);applySeason(data);updateGarden(config);}
+    if(type==='garden'){config.garden=data;updateGarden(config);}
     if (type==='tint') tint(data);
     if (type==='page') {
       if (data==='memos' && $('#editor').hidden) completed=false;

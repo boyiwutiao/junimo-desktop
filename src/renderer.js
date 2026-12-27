@@ -45,7 +45,7 @@ async function start() {
     painter.setSprite(state, images.get(file), animation, walking ? direction : 0);
     canvas.dataset.state = state;
     canvas.dataset.walking = String(walking);
-    const movement = Math.abs(direction) === 2 ? '奔跑' : '散步';
+    const movement = Math.abs(direction)===3?'小鸡排队':Math.abs(direction) === 2 ? '奔跑' : '散步';
     canvas.setAttribute('aria-label', '祝尼魔 · ' + (walking ? movement : state === 'SLEEP' ? '待机' : label));
   }
   const machine = new PetMachine({
@@ -204,7 +204,7 @@ async function start() {
   host.action(message => {
     switch (message.type) {
       case 'daily': painter.daily(message.daily,message.calendar); break;
-      case 'perch': painter.perch(message.pose,message.lift); break;
+      case 'perch': painter.perch(message.pose,message.lift,message.drop); break;
       case 'set': setState(message.state); break;
       case 'reply': reply(message.action,message.file,message.direction); break;
       case 'hidden': painter.setHidden(message.value); break;

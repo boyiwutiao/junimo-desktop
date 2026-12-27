@@ -6,9 +6,14 @@ const JunimoPoses = (() => {
   const durations = {
     nap:4800, apple:3480, treasure:3120, spin:1920, run:1800,
     pet:1450, carry:1200, land:2530, work:1700,
-    yawn:2760, roll:2160, daze:3960, settle:480, sit:1800, climb:960
+    yawn:2760, roll:2160, daze:3960, settle:480, sit:1800, climb:960,
+    fish:5400, vine:1800
   };
   const arc = t => 4*t*(1-t);
+  function vineDrop(ms,distance=27) {
+    const t=Math.min(1,Math.max(0,(ms-360)/1260));
+    return distance*t*t*(3-2*t);
+  }
   function animate(p,name,ms) {
     const left = durations[name]-ms;
     const edge = Math.min(ms,left);
@@ -64,6 +69,22 @@ const JunimoPoses = (() => {
         p.frame = Math.floor(ms/150);
         p.sprout = Math.round(Math.sin(ms*Math.PI*2/durations.sit));
         p.face = p.frame === 9 ? 'closed' : 'seated';
+        break;
+      case 'fish':
+        // Keep swinging through the cast, the bite and the catch.
+        animate(p,'sit',(ms+900)%durations.sit);
+        if(edge<180)break;
+        p.model='fish';
+        p.item=Math.floor(ms/90);
+        if(ms>=2880 && ms<3330)p.face='surprise';
+        if(ms>=3510 && ms<4680)p.face='happy';
+        break;
+      case 'vine':
+        p.model='vine';
+        p.frame=Math.floor(ms/60);
+        p.item=Math.round(vineDrop(ms));
+        p.face=ms<300?'closed':ms>720 && ms<1440?'happy':'grip';
+        p.sprout=ms>=360 && ms<1560?(beat%2?-1:1):0;
         break;
       case 'climb':
         p.model = 'climb';
@@ -169,7 +190,8 @@ const JunimoPoses = (() => {
   const props = Object.fromEntries(Object.entries({
     W:0xfff9dd, Y:0xffdf55, O:0xf49030, D:0xb64b25, R:0xf44950, r:0xaa2041,
     G:0x80d249, g:0x37804b, V:0xaf76ff, v:0x6e3dc8, L:0xe6c7ff,
-    C:0xa05831, c:0x673425, U:0x457999, H:0xf5a892
+    C:0xa05831, c:0x673425, U:0x457999, H:0xf5a892,
+    a:0x98edff, b:0x3087bd, m:0x225237, n:0xd0f466
   }).map(([k,v]) => [k,color(v)]));
   // Both hands close below the body before the fruit peeks out. Lift the
   // fruit and the grips as a single unit as the pet straightens up.
@@ -211,9 +233,96 @@ const JunimoPoses = (() => {
     [[4,12],[3,12],[2,11]], [[4,12],[3,13],[2,12]]
   ];
 
+  // Pole and line pivot around the same fixed grip. Coordinates are relative
+  // to the standing sprout; negative rows use the space above the pet.
+  function cast(p,put,points,stamp) {
+    const t=p.item;
+    const catchUp=Math.max(0,Math.min(1,(t-32)/7,(55-t)/5));
+    const drawBack=Math.max(0,1-Math.abs(t-6)/4);
+    const bend=t>=28 && t<33?(t%2?2:1):0;
+    const rise=Math.round(3*Math.max(catchUp,drawBack));
+    const grip=8-rise;
+    const length=Math.min(10,t*2,(60-t)*2);
+    const tipY=grip-length-2+bend;
+    const tipX=18-Math.round(7*Math.max(catchUp,drawBack));
+    // Flexible amber bamboo shaft with a knotted tip.
+    for(let i=0;i<=grip-tipY;i++) {
+      const u=i/(grip-tipY);
+      const x=Math.round(16+(tipX-16)*u*u*u+0.7*Math.sin(u*Math.PI));
+      put(x,grip-i,i===0?'c':i%4===0?'D':'O');
+    }
+    put(tipX,tipY,'Y');
+    const bob=13-Number(t%8<4)+Number(bend>0);
+    const lineEnd=t<12?Math.round(tipY+(bob-tipY)*t/12):
+      t<33?bob:Math.round(bob+(-5-bob)*catchUp);
+    const lineX=t>=33?Math.min(18,tipX+1):tipX;
+    for(let y=tipY+1;y<=lineEnd;y++)put(lineX,y,'U');
+    if(t<33) {
+      put(lineX,lineEnd-1,'R');
+      put(lineX,lineEnd,'W');
+      if(t>=11 && t<15 || bend>0) {
+        put(17,12,'a');
+        put(16,13,'b');
+      }
+    } else if(t<55) {
+      // A bright little river fish flicks its forked tail while being lifted.
+      const x=Math.min(12,lineX-1);
+      const y=Math.min(10,lineEnd);
+      for(let i=x+1;i<lineX;i++)put(i,y,'U');
+      stamp(x,y,['..D....','.DYYD.D','D#WOOOD','.DWWD.D','..DD...']);
+      if(t%4<2)put(x+5,y+2,'Y');
+      else points([[x+6,y],[x+5,y+1]],'O');
+      if(t>=40 && t<49) {
+        put(8,-4,'Y');
+        if(t%6<3)points([[7,-4],[9,-4],[8,-3],[8,-5]],'W');
+      }
+    }
+    // Left arm braces against the ledge. Right hand encloses the pole.
+    points([[16,8],[17,8]]);
+    for(let y=grip;y<8;y++)put(17,y);
+    put(16,grip);
+    put(16,grip+1,'c');
+    put(16,grip+2,'O');
+    if(p.face==='surprise')points([[9,8],[10,8]]);
+  }
+
+  function slide(p,put,points) {
+    const f=p.frame;
+    const top=7-p.item;
+    const end=Math.min(14,7+f*2);
+    // The leaf pattern travels with the ledge, not with the sliding hands.
+    // Rewind the tail as the pet lets go and prepares to land.
+    const tail=f<27?end:end-Math.round((f-26)*(end-top+1)/3);
+    for(let y=top;y<=tail;y++){
+      const n=y-top;
+      put(17,y,n%3===0?'m':'g');
+      if(n%6===0) {
+        const x=n%12?18:16;
+        put(x,y,'G');
+        if(y<tail)put(x,y+1,'g');
+      }
+    }
+    if(top<=tail){
+      put(17,top,'n');
+      put(18,top,'g');
+    }
+    if(f>=27){
+      points([[3,7],[2,8],[1,9],[16,7],[17,8],[18,9],[5,14],[14,14]]);
+      return;
+    }
+    points([[16,7],[17,7],[17,8]]);
+    if(f<6) {
+      points([[3,7],[2,8],[2,9],[5,14],[14,14]]);
+    } else {
+      const swing=Math.round(Math.sin(f*Math.PI/5));
+      points([[3,7],[2,6],[1,6],[1,5+swing],
+        [6,14],[6+swing,14],[13,14],[13+swing,14]]);
+    }
+  }
+
   function drawSpecial(source,p,base) {
     const raised = p.model === 'treasure';
-    const rows = raised || p.model === 'carry' ? 25 : 15;
+    const rows = p.model==='vine'?37:raised || p.model==='carry' || p.model==='fish'?25:15;
     const data = new Uint32Array(20*rows);
     const offset = (rows-15)*20;
     const colors = {...props, '#':source[130], B:source[7], S:source[161], T:source[144], P:source[157]};
@@ -256,17 +365,19 @@ const JunimoPoses = (() => {
       if (p.face==='happy') points([[8,11],[11,11]]);
       return data;
     }
-    if (p.model === 'sit' || p.model === 'climb') {
+    if (['sit','climb','vine','fish'].includes(p.model)) {
       // Copy only the torso. Resting arms and feet would leave ghost pixels.
-      const sitting = p.model === 'sit';
+      const sitting = p.model === 'sit' || p.model === 'fish';
       for (let row=0;row<14;row++) {
         if (sitting && (row===7 || row===8)) continue;
         const start = row*20+4;
-        data.set(base.subarray(start,start+12),start-(sitting && row>8 ? 40 : 0));
+        data.set(base.subarray(start,start+12),offset+start-(sitting && row>8 ? 40 : 0));
       }
       if (sitting) {
         // The seat stays on row 11, while the feet swing below the edge.
-        points([[3,8],[2,9],[2,10],[1,11],[16,8],[17,9],[17,10],[18,11]]);
+        points([[3,8],[2,9],[2,10],[1,11]]);
+        if(p.model==='fish')cast(p,put,points,stamp);
+        else points([[16,8],[17,9],[17,10],[18,11]]);
         const swing = [0,1,2,2,1,0,0,-1,-2,-2,-1,0][f];
         for (const side of [-1,1]) {
           const hip = side===-1 ? 6 : 13;
@@ -274,6 +385,8 @@ const JunimoPoses = (() => {
           const ankle = hip+Math.sign(swing);
           points([[hip,12],[ankle,13],[hip+swing,kick===2 ? 13 : 14]]);
         }
+      } else if(p.model==='vine'){
+        slide(p,put,points);
       } else {
         // Back view. Each pull raises the opposite knee.
         stamp(5,9,['BBBBBBBBBB','BBBBBBBBBB','SBBBBBBBBS']);
@@ -425,7 +538,7 @@ const JunimoPoses = (() => {
     }
     return data;
   }
-  return { durations, animate, drawSpecial };
+  return { durations, animate, drawSpecial, vineDrop };
 })();
 if (typeof window !== 'undefined') window.JunimoPoses = JunimoPoses;
 if (typeof module !== 'undefined' && module.exports) module.exports = JunimoPoses;

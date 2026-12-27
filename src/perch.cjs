@@ -1,6 +1,6 @@
 'use strict';
 const {bodyHeight}=require('./placement.cjs');
-const {durations}=require('./poses.js');
+const {durations,vineDrop}=require('./poses.js');
 const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
 
 // All positions here are screen DIP. Only clear space above a window can be used.
@@ -68,14 +68,24 @@ function createPerch({read,move,pose,finish,now=()=>performance.now(),schedule=s
     pose(null);
     finish();
   }
-  function start(kind,manual=false,target='window') {
+  function start(kind,manual=false,target='window',extra=null) {
     const {pet,area,win}=read(target);
     const path=route(kind,pet,area,win);
     if(!path)return false;
     if(active)stop();
-    active={kind,manual,target,...path,index:0,since:now(),last:now(),pose:null,lift:0};
+    active={kind,manual,target,...path,index:0,since:now(),last:now(),pose:null,lift:0,
+      fishAt:extra==='fish'?900:null,
+      descendAt:extra==='vineNow'?1000:extra==='vine'?(manual?18000:10000):null};
     step();
     return true;
+  }
+  function play(from,key) {
+    if(active?.pose!==from)return false;
+    // Reuse the same timer and preserve the target, including a named cottage.
+    cancel(timer);
+    active[key]=now()-active.since;
+    step();
+    return active!==null;
   }
   function step() {
     const at=now(), s=active;
@@ -102,12 +112,13 @@ function createPerch({read,move,pose,finish,now=()=>performance.now(),schedule=s
       }
     }
     const elapsed=at-s.since;
-    const action=leg?leg.pose:s.kind==='sit'?'sit':'stand';
-    const render=(x,y,lift=0)=>{
-      if(s.pose!==action || s.lift!==lift){
+    let action=leg?leg.pose:s.kind==='sit'?'sit':'stand';
+    const render=(x,y,lift=0,drop=0)=>{
+      if(s.pose!==action || s.lift!==lift || s.drop!==drop){
         s.pose=action;
         s.lift=lift;
-        pose(action,lift);
+        s.drop=drop;
+        pose(action,lift,drop);
       }
       // A DWM edge may map to a fractional DIP on a scaled screen. Snap
       // stationary follow frames as well as the animated approach.
@@ -124,16 +135,37 @@ function createPerch({read,move,pose,finish,now=()=>performance.now(),schedule=s
       render(x,Math.max(area.y,y),Math.max(0,area.y-y));
       if(u>=1){s.since=at;s.index++;}
     } else {
-      if(elapsed>=(s.manual?18000:10000))return stop();
+      const rest=s.manual?18000:10000;
       if(s.kind==='climb') {
         const x=s.end.leftSide?Math.max(area.x,win.x):
           Math.min(area.x+area.width,win.x+win.width)-pet.width;
-        render(x,dest.y,dest.lift);
-      } else render(dest.x,dest.y);
+        if(s.descendAt!==null && elapsed>=s.descendAt) {
+          // Keep the rope anchored to the moving window. On a tight monitor
+          // first consume unused headroom inside the pet's transparent canvas.
+          if(s.pose==='stand')s.descendAt=elapsed;
+          const age=elapsed-s.descendAt;
+          if(age>=durations.vine+durations.settle)return stop();
+          action=age<durations.vine?'vine':'settle';
+          const unit=Math.min(pet.width/20,pet.height/37);
+          const available=area.y+area.height-win.y;
+          const drop=Math.round(vineDrop(age,Math.min(27,available/unit))*unit);
+          const y=win.y-pet.height+drop;
+          render(x,Math.max(area.y,y),Math.max(0,area.y-y),Math.round(drop/unit));
+        }else if(elapsed>=rest)return stop();
+        else render(x,dest.y,dest.lift);
+      } else {
+        if(s.fishAt!==null && elapsed>=s.fishAt && elapsed<s.fishAt+durations.fish){
+          if(s.pose==='sit')s.fishAt=elapsed;
+          action='fish';
+        } else if(elapsed>=Math.max(rest,s.fishAt===null?0:s.fishAt+durations.fish+900))return stop();
+        render(dest.x,dest.y);
+      }
     }
-    if(s===active)timer=schedule(step,leg?32:200);
+    if(s===active)timer=schedule(step,leg||action==='vine'||action==='settle'?32:200);
   }
-  return {start,stop,get active(){return !!active;},get seated(){return active?.pose==='sit';},get kind(){return active?.kind;},
+  return {start,stop,fish:()=>play('sit','fishAt'),descend:()=>play('stand','descendAt'),
+    get pose(){return active?.pose??null;},get standing(){return active?.pose==='stand';},
+    get active(){return !!active;},get seated(){return active?.pose==='sit'||active?.pose==='fish';},get kind(){return active?.kind;},
     get manual(){return !!active?.manual;},get lift(){return active?.lift||0;}};
 }
 module.exports={destination,route,createPerch};

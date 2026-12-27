@@ -2,7 +2,7 @@
 const { app, BrowserWindow, Tray, screen, ipcMain, nativeImage, dialog, powerMonitor } = require('electron');
 const { createWander } = require('./wander.cjs');
 const { createPerch, destination } = require('./perch.cjs');
-const { options, breakClock } = require('./daily.cjs');
+const { options, breakClock, pickVisit } = require('./daily.cjs');
 const calendar = require('./calendar.js');
 const { motions, bubbles } = require('./gestures.js');
 const fs = require('node:fs');
@@ -47,6 +47,7 @@ let idle = false, menuOpen = false, locked = false, suspended = false;
 let scene={}, stopWatch, dailyTimer, quiet=false, autoHidden=false, bypass=false, nextVisit=0;
 let initialSceneTimer;
 const clock=breakClock();
+const garden=require('./garden-store.cjs').createGarden(app.getPath('userData'));
 let today=calendar.describe(new Date(),prefs.daily);
 function load() {
   try {
@@ -120,14 +121,14 @@ function canClimb(target='window'){
 }
 const perch=createPerch({
   read:surroundings,move:(x,y)=>pet.setPosition(x,y),
-  pose:(pose,lift=0)=>{
+  pose:(pose,lift=0,drop)=>{
     if(quitting || pet.isDestroyed())return;
     if(pose==='sit'){
       pet.setAlwaysOnTop(true,surroundings().area.bottomBar>0?'pop-up-menu':'floating');
       pet.moveTop();
     }
     if(!pose)pet.setAlwaysOnTop(prefs.onTop,'floating');
-    send({type:'perch',pose,lift});
+    send({type:'perch',pose,lift,drop});
   },
   finish(){
     if(quitting || pet.isDestroyed())return;
@@ -140,7 +141,7 @@ const perch=createPerch({
   }
 });
 let pendingCottage;
-function visit(kind,manual=true,target='window'){
+function visit(kind,manual=true,target='window',extra=null){
   pendingCottage=null;
   if(quitting || !ready || quiet || locked || suspended || prefs.paused || drag ||
      (kind==='climb' && !canClimb(target)))return false;
@@ -153,7 +154,7 @@ function visit(kind,manual=true,target='window'){
   }
   perch.stop();
   stroll.stop();
-  if(!perch.start(kind,manual,target)){stroll.refresh();return false;}
+  if(!perch.start(kind,manual,target,extra)){stroll.refresh();return false;}
   // Keep the approach above ordinary windows, then use the seat's own level.
   if(!perch.seated)pet.setAlwaysOnTop(true,'floating');
   pet.moveTop();
@@ -171,12 +172,13 @@ const freeToMove = () => ready && !prefs.paused && !quitting && !drag && !locked
   !suspended && !menuOpen && !perch.active && !quiet && !pet.isDestroyed() && pet.isVisible();
 const stroll = createWander({
   beforeWalk(){
-    if(!prefs.daily.explore || prefs.motion!=='auto' || Date.now()<nextVisit || Math.random()>=0.32)return false;
-    return visit(canClimb() && Math.random()<0.6?'climb':'sit',false);
+    if(!prefs.daily.explore || prefs.motion!=='auto' || Date.now()<nextVisit)return false;
+    const trip=pickVisit(canClimb(),prefs.daily.weights);
+    return !!trip && visit(trip.kind,false,'window',trip.extra);
   },
   allowed: () => freeToMove() && idle && prefs.wander && !codex.state.busy,
   canRun: source => freeToMove() && (source==='chat' ||
-    (idle && !codex.state.busy && (source==='run' || prefs.wander))),
+    (idle && !codex.state.busy && (source==='run' || source==='chicks' || prefs.wander))),
   bounds: () => pet.getBounds(),
   workArea: rect => screen.getDisplayMatching(rect).workArea,
   cursor: dragPoint,
@@ -264,7 +266,12 @@ function watchScene(){
     }
   });
 }
-function currentSettings(){return {daily:prefs.daily,calendar:today};}
+function currentSettings(){return {daily:prefs.daily,calendar:today,garden:garden.read()};}
+function grow(){
+  const visible=!!pet && !pet.isDestroyed() && pet.isVisible();
+  garden.tick(visible && !locked && !suspended && !quitting);
+  if(cottage?.panel && !cottage.panel.isDestroyed())cottage.garden(garden.read());
+}
 function applyDaily(change={}) {
   const prev=prefs.daily;
   prefs.daily=options({...prev,...change,weights:{...prev.weights,...change.weights}});
@@ -297,6 +304,7 @@ function releaseInput(force = false) {
   syncMouse(force);
 }
 function syncActivity() {
+  grow();
   const hidden = locked || suspended || !pet.isVisible();
   if (hidden)perch.stop();
   releaseInput(!hidden);
@@ -353,7 +361,9 @@ function menu() {
   const closed=!panel || panel.isDestroyed() || panel.isMinimized();
   return makeMenu({visible: pet.isVisible(), prefs, login, link:codex.state, states: manifest.states,
     climb:canClimb(), cottageClimb:canClimb('cottage'), codexClimb:canClimb('codex'),
-    closed, clearance, seated:perch.active,quiet,theme:today.label, actions: {
+    closed, clearance, seated:perch.active,standing:perch.standing,quiet,theme:today.label, actions: {
+    fish:()=>perch.fish() || visit('sit',true,'window','fish'),
+    vine:()=>perch.descend() || visit('climb',true,canClimb()?'window':canClimb('cottage')?'cottage':'codex','vineNow'),
     preferences:()=>openPanel('preferences'),
     visit, climbCottage, leave:()=>perch.stop(),daily:applyDaily,
     visibility, chat:()=>openPanel('chat'), memos:()=>openPanel('memos'), food:()=>openPanel('food'),
@@ -457,12 +467,17 @@ function setup() {
   cottage = require('./companion.cjs').createCompanion({
     pet, icon, runtime, secure, smoke, showPanel:!smoke || checkShortcuts || checkPerch, tint:()=>currentTint,
     settings:currentSettings,changeSettings:applyDaily,
+    changeGarden(edit){
+      grow();
+      return garden.change(edit);
+    },
     available:()=>ready && !locked && !suspended && !quitting && !quiet && !initialSceneTimer,
     respond(result) {
       if(result.meal && (!idle || drag || perch.active || quiet || codex.state.busy))return;
       perch.stop();
       stroll.refresh();
-      const direction = result.action==='run' && stroll.run('chat') ? stroll.direction : 0;
+      const moved=result.action==='run'?stroll.run('chat'):result.action==='chicks' && stroll.chicks('chat');
+      const direction = moved ? stroll.direction : 0;
       send({type:'reply', ...result, direction});
     }
   });
@@ -505,7 +520,11 @@ function setup() {
     cottage.tint(key);
   });
   ipcMain.on('pet:idle', (e, value) => { if (isPet(e) && idle !== !!value) { idle = !!value; stroll.refresh(); } });
-  ipcMain.on('pet:run', e => { if (isPet(e) && ['auto','run'].includes(prefs.motion)) stroll.run(prefs.motion); });
+  ipcMain.on('pet:run', (e,key) => {
+    if (!isPet(e) || !['run','chicks'].includes(key) || !['auto',key].includes(prefs.motion))return;
+    if(key==='chicks')stroll.chicks(prefs.motion);
+    else stroll.run(prefs.motion);
+  });
   ipcMain.on('pet:over', (e, value) => { if (isPet(e)) watchHover(!!value); });
   ipcMain.on('pet:drag', (e, phase, offset) => { if (isPet(e)) dragWindow(phase,offset); });
   ipcMain.on('pet:menu', e => { if (isPet(e)) openMenu(false); });
@@ -529,11 +548,11 @@ function setup() {
     server = require('./signals.cjs').listen(forward, err => console.warn(err.message));
     codex.update(prefs.codex,prefs.typing);
     watchScene();
-    if(!smoke){dailyTick();dailyTimer=setInterval(dailyTick,15000);}
+    if(!smoke){dailyTick();dailyTimer=setInterval(()=>{dailyTick();grow();},15000);}
     cottage.check();
     if (smoke) {
       require('./smoke.cjs')({pet, openPanel, cottage, menu, send, manifest,
-        daily:{updateScene,dailyTick,perch,visit,applyDaily,currentSettings,surroundings,forward,dragWindow},
+        daily:{updateScene,dailyTick,perch,visit,applyDaily,currentSettings,surroundings,forward,dragWindow,garden},
         inspect: () => ({idle, over, ready, drag:!!drag, locked, suspended, menuOpen, panel:!!cottage.panel,
           codexBusy:codex.state.busy, visible:pet.isVisible(), paused:prefs.paused,
           wander:prefs.wander, walking:stroll.walking, bounds:pet.getBounds()}),
@@ -548,7 +567,7 @@ if (!smoke && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', show);
-  app.on('before-quit', () => { quitting = true; clearInterval(hoverTimer); clearInterval(dailyTimer); clearTimeout(initialSceneTimer); stopWatch?.(); perch.stop(); cottage?.close(); stroll.stop(); save(); codex.close(); server?.close(); tray?.destroy(); });
+  app.on('before-quit', () => { quitting = true; garden.tick(false); clearInterval(hoverTimer); clearInterval(dailyTimer); clearTimeout(initialSceneTimer); stopWatch?.(); perch.stop(); cottage?.close(); stroll.stop(); save(); codex.close(); server?.close(); tray?.destroy(); });
   app.whenReady().then(setup).catch(fail);
   if (smoke) setTimeout(() => fail('启动自检超时'), 90000).unref();
 }

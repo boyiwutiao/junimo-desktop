@@ -31,4 +31,12 @@ function breakClock() {
   }
   return {tick,reset};
 }
-module.exports={options,breakClock};
+// A weight of 5 gives an even split between the original rest and the new
+// flourish. Existing walk intervals, visit cooldown and full-screen rules apply.
+function pickVisit(windowAvailable,weights,random=Math.random) {
+  if(random()>=0.32)return null;
+  const climb=windowAvailable && random()<0.6;
+  const key=climb?'vine':'fish';
+  return {kind:climb?'climb':'sit',extra:random()*10<weights[key]?key:null};
+}
+module.exports={options,breakClock,pickVisit};

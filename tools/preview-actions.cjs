@@ -13,7 +13,7 @@ const adventures = [
   'spin', 'run', 'pet',
   'carry', 'land', 'work'
 ];
-const unit = 8, slot = 24 * unit, columns = 3, width = slot * columns;
+const unit = 8, slot = 24 * unit;
 const step = 60;
 
 function adventurePose(name, ms, cycle) {
@@ -75,7 +75,8 @@ function readBody() {
   return source;
 }
 
-function render(sprites, rowHeight, height, palette) {
+function render(sprites, rowHeight, height, palette,columns) {
+  const width=slot*columns;
   const frame = Buffer.alloc(width * height);
   sprites.forEach(({ sprite, dx, rise }, index) => {
     const left = index % columns * slot + 2 * unit + dx;
@@ -135,7 +136,8 @@ function compress(frame) {
   return Buffer.from(bytes);
 }
 
-function makeGif(source, names, cycle, sample, minRows, bottom) {
+function makeGif(source, names, cycle, sample, minRows, bottom, columns=3) {
+  const width=slot*columns;
   // 以脚底为基准对齐 20×15 与 20×25 两种画布，按最高的不透明格预留空间。
   let rowHeight = minRows * unit;
   const frames = [];
@@ -158,7 +160,7 @@ function makeGif(source, names, cycle, sample, minRows, bottom) {
     Buffer.from([0x21, 0xff, 11]), Buffer.from('NETSCAPE2.0'), Buffer.from([3, 1, 0, 0, 0])
   ];
   for (const sprites of frames) {
-    const data = compress(render(sprites, rowHeight, height, palette));
+    const data = compress(render(sprites, rowHeight, height, palette,columns));
     // 透明索引 0，播完每帧清空整个画布，防止跳跃和挥手留下残影。
     parts.push(Buffer.from([0x21, 0xf9, 4, 0x09, step / 10, 0, 0, 0,
       0x2c, 0, 0, 0, 0, ...dimensions, 0, 8]));
@@ -181,3 +183,6 @@ mkdirSync(preview, { recursive: true });
 writeFileSync(join(preview, 'actions.gif'), makeGif(source, actions, actionCycle, poseAt, 24, 2));
 writeFileSync(join(preview, 'adventures.gif'), makeGif(source, adventures, 4200, adventurePose, 26, 1));
 writeFileSync(join(preview, 'daily.gif'), makeGif(source, ['yawn','roll','daze'], 4200, adventurePose, 20, 2));
+
+const field=['turnip','water','hay','chicks','flutter','boot','geode','sprout'];
+writeFileSync(join(preview,'farm.gif'),makeGif(source,field,5340,adventurePose,25,1,4));

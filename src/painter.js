@@ -78,6 +78,7 @@ class PetPainter {
   #calendar;
   #perch;
   #perchLift=0;
+  #perchDrop;
   #perchStart=0;
   #poseCache = new Map();
   #timer;
@@ -132,7 +133,7 @@ class PetPainter {
     this.repaint();
   }
 
-  perch(name,lift=0) {
+  perch(name,lift=0,drop) {
     if(this.#perch!==name) {
       if(name && !this.#perch)this.#reaction=null;
       this.#perch=name;
@@ -142,6 +143,7 @@ class PetPainter {
     // A window moving vertically changes the available headroom, not the
     // starting time of the current climbing/stepping animation.
     this.#perchLift=name?lift:0;
+    this.#perchDrop=drop;
     this.#lastFrame=null;
     this.#draw();
   }
@@ -276,7 +278,7 @@ class PetPainter {
       const pose = gestures.poseAt(type,type === 'carry' ? age%gestures.durations.carry : age);
       // During a reply the sticker overrides the idle walking layer. Keep the
       // runner facing the destination even if an underlying task changes state.
-      if (type==='run' && direction) pose.facing = direction;
+      if ((type==='run'||type==='chicks') && direction) pose.facing = direction;
       if (type==='run' && !this.#onRun && age>=gestures.durations.run/2) pose.facing=-1;
       return pose;
     }
@@ -296,8 +298,15 @@ class PetPainter {
       const elapsed=now-this.#perchStart, duration=gestures.durations[this.#perch];
       // Holding the mouse can pause the route. Wait on the final crouch
       // instead of bouncing repeatedly until the main process sends 'sit'.
-      return gestures.poseAt(this.#perch,this.#perch==='settle'
+      const p=gestures.poseAt(this.#perch,['settle','fish','vine'].includes(this.#perch)
         ? Math.min(elapsed,duration-1) : elapsed%duration);
+      if(this.#perch==='vine' && this.#perchDrop!=null)p.item=this.#perchDrop;
+      return p;
+    }
+    if (Math.abs(this.#walking)===3) {
+      const p=gestures.poseAt('chicks',Math.min(now-this.#walkStart,gestures.durations.chicks-1));
+      p.facing=Math.sign(this.#walking);
+      return p;
     }
     if (Math.abs(this.#walking) === 2) {
       const p = gestures.poseAt('run',(now-this.#walkStart)%gestures.durations.run);
@@ -309,7 +318,7 @@ class PetPainter {
       if (this.#routine.mode === 'still') return null;
       const prev = this.#routine.current;
       const p = this.#routine.sample(now);
-      if (!prev && this.#routine.current === 'run') this.#onRun?.();
+      if (!prev && ['run','chicks'].includes(this.#routine.current)) this.#onRun?.(this.#routine.current);
       return bubble && !this.#routine.current ? null : p;
     }
     if (this.#state === 'HOVER' && this.#routine.mode !== 'still' && elapsed < gestures.durations.wave) {
@@ -405,14 +414,14 @@ class PetPainter {
     const poseKey = pose && [pose.left,pose.right,pose.sprout,pose.feet,pose.face,+pose.squat,
       pose.model,pose.frame,pose.item,pose.shine,pose.facing].join(',');
     if (canvas.dataset) canvas.dataset.action = this.#reaction?.type || this.#perch ||
-      (Math.abs(this.#walking)===2 ? 'run' : this.#walking ? 'walk' :
+      (Math.abs(this.#walking)===3?'chicks':Math.abs(this.#walking)===2 ? 'run' : this.#walking ? 'walk' :
         this.#state === 'SLEEP' ? this.#routine.current || 'rest' : pose?.model || this.#state);
     const shift = pose ? Math.round(pose.dx*unit) : 0;
     const lift = pose ? Math.round(Math.min(pose.lift,bubble && !['land','carry'].includes(this.#reaction?.type) ? 1.35 : 5)*unit) : 0;
     // 呼吸和气泡脉动使用共同的时间轴，切换省略号和水滴时不会跳帧。
     let dy = moving ? Math.round(2 * dpr * Math.sin(2 * Math.PI * now / 3000)) : 0;
     let stride = 0, liftLeft = 0, liftRight = 0;
-    if (pose?.model === 'nap' || pose?.model === 'run' || this.#reaction?.type === 'land' || this.#perch) dy = 0;
+    if (gestures.isFarm(pose?.model) || pose?.model === 'nap' || pose?.model === 'run' || this.#reaction?.type === 'land' || this.#perch) dy = 0;
     if (Math.abs(this.#walking)===1) {
       // 每 250 ms 换一次支撑脚。着地脚匀速后移，摆动脚向前抬起。
       // 步幅从零开始，换向时交换两脚的作用，不重新计时。
@@ -475,7 +484,7 @@ class PetPainter {
     const swell = Math.round(beat * unit * 0.68);
     // 大多数待机帧的整数坐标完全一致，无需重复清屏和绘制。
     const ornament = this.#calendar?.key && !bubble && !this.#perch && !this.#reaction &&
-      !this.#walking && this.#state==='SLEEP' && pose?.model!=='treasure';
+      !this.#walking && this.#state==='SLEEP' && pose?.model!=='treasure' && !gestures.isFarm(pose?.model);
     const moment=moving?now:0;
     const frame = [w, h, dx, dy, grow, hop, rise, swell, glint, blink,
       ornament?Math.floor(moment/150):0,
@@ -493,7 +502,7 @@ class PetPainter {
     }
 
     const { sheet, heart } = sticker || this.#sprite;
-    const compact = pose?.model === 'treasure' ? 8 :
+    const compact = pose?.model === 'treasure' || gestures.isFarm(pose?.model) ? 8 :
       ['land','carry'].includes(this.#reaction?.type) ? 12 : 16;
     const y = this.#perch ? Math.max(0,perchTop-lift) : Math.round(h / 2 + 1.5 * unit) + dy - lift;
     // Keep every visible body pixel on screen. A 16-cell balloon can shrink
